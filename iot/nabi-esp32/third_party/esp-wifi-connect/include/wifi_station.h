@@ -1,6 +1,7 @@
 #ifndef _WIFI_STATION_H_
 #define _WIFI_STATION_H_
 
+#include <atomic>
 #include <string>
 #include <vector>
 #include <functional>
@@ -41,8 +42,8 @@ public:
     WifiStation& operator=(const WifiStation&) = delete;
 
     void AddAuth(const std::string &&ssid, const std::string &&password);
-    void Start();
-    void Stop();
+    void Start(bool keep_config_ap = false);
+    void Stop(bool keep_config_ap = false);
     bool IsConnected();
     bool WaitForConnected(int timeout_ms = 10000);
     int8_t GetRssi();
@@ -78,6 +79,7 @@ private:
     uint8_t remember_bssid_;
     uint8_t failure_retry_cnt_ = 3;  // Retries on strongest AP before falling back
     int reconnect_count_ = 0;
+    std::atomic_bool station_started_with_config_ap_{false};
 
     // Exponential backoff for scan interval
     int scan_min_interval_microseconds_ = 10 * 1000 * 1000;   // Default 10 seconds
