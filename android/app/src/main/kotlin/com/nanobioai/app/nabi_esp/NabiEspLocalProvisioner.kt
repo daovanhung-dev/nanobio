@@ -7,6 +7,9 @@ import java.net.HttpURLConnection
 import java.net.URL
 import org.json.JSONObject
 
+internal class NabiEspLocalProvisionFailure(val code: String) :
+    IllegalStateException("Nabi setup request failed: $code")
+
 /** Sends setup only through the local ESP access point; no Internet route is required. */
 internal class NabiEspLocalProvisioner(context: Context) {
     private val connectivity =
@@ -80,7 +83,15 @@ internal class NabiEspLocalProvisioner(context: Context) {
         try {
             val statusCode = connection.responseCode
             if (statusCode !in 200..299) {
-                throw IllegalStateException("ESP chưa nhận được cấu hình. Thử lại từ Wi-Fi Nabi.")
+                val errorBody = connection.errorStream?.bufferedReader()?.use { it.readText() }
+                val errorCode = runCatching {
+                    JSONObject(errorBody ?: "")
+                        .optJSONObject("error")
+                        ?.optString("code")
+                }.getOrNull()
+                throw NabiEspLocalProvisionFailure(
+                    errorCode?.takeIf { it.isNotBlank() } ?: "esp_provision_failed",
+                )
             }
             val response = connection.inputStream.bufferedReader().use { it.readText() }
             require(response.length <= MAX_RESPONSE_LENGTH) { "ESP trả về dữ liệu không hợp lệ." }

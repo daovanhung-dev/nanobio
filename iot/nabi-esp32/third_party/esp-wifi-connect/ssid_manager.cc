@@ -1,8 +1,8 @@
 #include "ssid_manager.h"
 
-#include <algorithm>
 #include <esp_log.h>
 #include <nvs_flash.h>
+#include <algorithm>
 
 #define TAG "SsidManager"
 #define NVS_NAMESPACE "wifi"
@@ -15,16 +15,16 @@ static std::string MakeWifiKey(const char* prefix, int index) {
     return std::string(prefix) + std::to_string(index);
 }
 
-SsidManager::SsidManager() {
-    LoadFromNvs();
-}
+SsidManager::SsidManager() { LoadFromNvs(); }
 
-SsidManager::~SsidManager() {
-}
+SsidManager::~SsidManager() {}
 
 void SsidManager::Clear() {
     ssid_list_.clear();
-    SaveToNvs();
+    const auto result = SaveToNvs();
+    if (result != ESP_OK) {
+        ESP_LOGE(TAG, "Could not clear saved Wi-Fi credentials: %s", esp_err_to_name(result));
+    }
 }
 
 void SsidManager::LoadFromNvs() {
@@ -63,39 +63,100 @@ void SsidManager::LoadFromNvs() {
     nvs_close(nvs_handle);
 }
 
-void SsidManager::SaveToNvs() {
+esp_err_t SsidManager::SaveToNvs() {
     nvs_handle_t nvs_handle;
-    ESP_ERROR_CHECK(nvs_open(NVS_NAMESPACE, NVS_READWRITE, &nvs_handle));
+    auto result = nvs_open(NVS_NAMESPACE, NVS_READWRITE, &nvs_handle);
+    if (result != ESP_OK) {
+        return result;
+    }
     for (int i = 0; i < MAX_WIFI_SSID_COUNT; i++) {
         auto ssid_key = MakeWifiKey("ssid", i);
         auto password_key = MakeWifiKey("password", i);
         auto channel_key = MakeWifiKey("channel", i);
 
         if (i < ssid_list_.size()) {
-            nvs_set_str(nvs_handle, ssid_key.c_str(), ssid_list_[i].ssid.c_str());
-            nvs_set_str(nvs_handle, password_key.c_str(), ssid_list_[i].password.c_str());
-            nvs_set_u8(nvs_handle, channel_key.c_str(), ssid_list_[i].channel);
+            result = nvs_set_str(nvs_handle, ssid_key.c_str(), ssid_list_[i].ssid.c_str());
+            if (result == ESP_OK) {
+                result =
+                    nvs_set_str(nvs_handle, password_key.c_str(), ssid_list_[i].password.c_str());
+            }
+            if (result == ESP_OK) {
+                result = nvs_set_u8(nvs_handle, channel_key.c_str(), ssid_list_[i].channel);
+            }
         } else {
-            nvs_erase_key(nvs_handle, ssid_key.c_str());
-            nvs_erase_key(nvs_handle, password_key.c_str());
-            nvs_erase_key(nvs_handle, channel_key.c_str());
+            result = nvs_erase_key(nvs_handle, ssid_key.c_str());
+            if (result == ESP_ERR_NVS_NOT_FOUND)
+                result = ESP_OK;
+            if (result == ESP_OK) {
+                result = nvs_erase_key(nvs_handle, password_key.c_str());
+                if (result == ESP_ERR_NVS_NOT_FOUND)
+                    result = ESP_OK;
+            }
+            if (result == ESP_OK) {
+                result = nvs_erase_key(nvs_handle, channel_key.c_str());
+                if (result == ESP_ERR_NVS_NOT_FOUND)
+                    result = ESP_OK;
+            }
+        }
+        if (result != ESP_OK) {
+            nvs_close(nvs_handle);
+            return result;
         }
     }
-    nvs_commit(nvs_handle);
+    result = nvs_commit(nvs_handle);
     nvs_close(nvs_handle);
+    return result;
+}
+
+esp_err_t SsidManager::ReplaceWithSingleSsid(const std::string& ssid, const std::string& password) {
+    const auto previous = ssid_list_;
+    ssid_list_.clear();
+    ssid_list_.push_back({ssid, password, 0});
+    auto result = SaveToNvs();
+    if (result == ESP_OK) {
+        nvs_handle_t nvs_handle;
+        result = nvs_open(NVS_NAMESPACE, NVS_READONLY, &nvs_handle);
+        if (result == ESP_OK) {
+            char saved_ssid[33] = {};
+            char saved_password[65] = {};
+            size_t ssid_length = sizeof(saved_ssid);
+            size_t password_length = sizeof(saved_password);
+            result = nvs_get_str(nvs_handle, "ssid", saved_ssid, &ssid_length);
+            if (result == ESP_OK) {
+                result = nvs_get_str(nvs_handle, "password", saved_password, &password_length);
+            }
+            if (result == ESP_OK && (ssid != saved_ssid || password != saved_password)) {
+                result = ESP_ERR_INVALID_STATE;
+            }
+            nvs_close(nvs_handle);
+        }
+    }
+    if (result != ESP_OK) {
+        ssid_list_ = previous;
+        const auto rollback_result = SaveToNvs();
+        if (rollback_result != ESP_OK) {
+            ESP_LOGE(TAG, "Could not restore saved Wi-Fi settings: %s",
+                     esp_err_to_name(rollback_result));
+        }
+        ESP_LOGE(TAG, "Could not persist and verify Wi-Fi credentials: %s",
+                 esp_err_to_name(result));
+    }
+    return result;
 }
 
 void SsidManager::AddSsid(const std::string& ssid, const std::string& password, uint8_t channel) {
     for (auto& item : ssid_list_) {
-        ESP_LOGI(TAG, "compare [%s:%d] [%s:%d]", item.ssid.c_str(), item.ssid.size(), ssid.c_str(),
-                 ssid.size());
         if (item.ssid == ssid) {
-            ESP_LOGW(TAG, "SSID %s already exists, overwrite it", ssid.c_str());
+            ESP_LOGI(TAG, "Updating saved Wi-Fi network");
             item.password = password;
             if (channel != 0) {
                 item.channel = channel;
             }
-            SaveToNvs();
+            const auto result = SaveToNvs();
+            if (result != ESP_OK) {
+                ESP_LOGE(TAG, "Could not update saved Wi-Fi credentials: %s",
+                         esp_err_to_name(result));
+            }
             return;
         }
     }
@@ -106,7 +167,10 @@ void SsidManager::AddSsid(const std::string& ssid, const std::string& password, 
     }
     // Add the new ssid to the front of the list
     ssid_list_.insert(ssid_list_.begin(), {ssid, password, channel});
-    SaveToNvs();
+    const auto result = SaveToNvs();
+    if (result != ESP_OK) {
+        ESP_LOGE(TAG, "Could not save Wi-Fi credentials: %s", esp_err_to_name(result));
+    }
 }
 
 void SsidManager::UpdateSsidChannel(const std::string& ssid, uint8_t channel) {
@@ -118,9 +182,12 @@ void SsidManager::UpdateSsidChannel(const std::string& ssid, uint8_t channel) {
             continue;
         }
         if (item.channel != channel) {
-            ESP_LOGI(TAG, "Updated channel for %s: %u -> %u", ssid.c_str(), item.channel, channel);
+            ESP_LOGI(TAG, "Updated saved Wi-Fi channel: %u -> %u", item.channel, channel);
             item.channel = channel;
-            SaveToNvs();
+            const auto result = SaveToNvs();
+            if (result != ESP_OK) {
+                ESP_LOGE(TAG, "Could not update saved Wi-Fi channel: %s", esp_err_to_name(result));
+            }
         }
         return;
     }
@@ -132,7 +199,10 @@ void SsidManager::RemoveSsid(int index) {
         return;
     }
     ssid_list_.erase(ssid_list_.begin() + index);
-    SaveToNvs();
+    const auto result = SaveToNvs();
+    if (result != ESP_OK) {
+        ESP_LOGE(TAG, "Could not remove saved Wi-Fi credentials: %s", esp_err_to_name(result));
+    }
 }
 
 void SsidManager::SetDefaultSsid(int index) {
@@ -144,7 +214,10 @@ void SsidManager::SetDefaultSsid(int index) {
     auto item = ssid_list_[index];
     ssid_list_.erase(ssid_list_.begin() + index);
     ssid_list_.insert(ssid_list_.begin(), item);
-    SaveToNvs();
+    const auto result = SaveToNvs();
+    if (result != ESP_OK) {
+        ESP_LOGE(TAG, "Could not select saved Wi-Fi network: %s", esp_err_to_name(result));
+    }
 }
 
 std::vector<uint8_t> SsidManager::GetSavedChannels() const {

@@ -74,12 +74,14 @@ def test_device_account_login_issues_only_device_scoped_tokens(runtime):
         assert user is not None and user.password_hash != "StrongPass123"
         assert device is not None and str(device.owner_id) == account["user"]["id"]
         assert credentials is not None
-        assert credentials.access_token_hash == hashlib.sha256(
-            data["access_token"].encode()
-        ).hexdigest()
-        assert credentials.refresh_token_hash == hashlib.sha256(
-            data["refresh_token"].encode()
-        ).hexdigest()
+        assert (
+            credentials.access_token_hash
+            == hashlib.sha256(data["access_token"].encode()).hexdigest()
+        )
+        assert (
+            credentials.refresh_token_hash
+            == hashlib.sha256(data["refresh_token"].encode()).hexdigest()
+        )
 
     listed = client.get("/api/v1/iot/devices", headers=headers)
     assert listed.status_code == 200
@@ -380,7 +382,68 @@ def test_device_credentials_rotate_and_owner_scoped_operations(runtime):
     assert refresh_after_unbind.status_code == 401
 
 
-def test_single_websocket_lease_and_voice_exchange_stays_in_memory(runtime, monkeypatch):
+def test_voice_response_is_bounded_at_a_word_boundary():
+    from nanobio_backend.modules.iot.voice import (
+        MAX_VOICE_RESPONSE_CHARS,
+        _bound_voice_response,
+    )
+
+    response = "Nabi có thể giải thích chi tiết cho bạn. " * 20
+    bounded = _bound_voice_response(response)
+
+    assert len(bounded) <= MAX_VOICE_RESPONSE_CHARS
+    assert bounded.endswith("…")
+    assert response[len(bounded) - 1] == " "
+
+
+def test_voice_transcript_is_sent_before_tts_failure(runtime, monkeypatch, caplog):
+    from nanobio_backend.modules.iot import voice
+
+    client, _, settings = runtime
+    _, owner_headers = _signup(client, "0912345684")
+    device_id = "ffffffffffffffffffffffffffffffff"
+    access, _, _ = _pair_device(client, owner_headers, device_id=device_id)
+    client.app.state.settings = settings.model_copy(update={"ollama_enabled": True})
+
+    async def transcribe(_settings, _packets):
+        return "Tôi muốn hỏi về sức khỏe."
+
+    async def synthesize(_settings, _text):
+        raise voice.SpeechWorkerHTTPError(422)
+
+    class FakeOllamaClient:
+        def __init__(self, _settings):
+            pass
+
+        def generate(self, _messages, **_kwargs):
+            return SimpleNamespace(text="Nabi trả lời.", complete=True)
+
+    monkeypatch.setattr(voice, "transcribe_audio", transcribe)
+    monkeypatch.setattr(voice, "synthesize_audio", synthesize)
+    monkeypatch.setattr(voice, "OllamaClient", FakeOllamaClient)
+    caplog.set_level("INFO", logger="nanobio.iot.voice")
+
+    ws_headers = {"Authorization": f"Bearer {access}", "Protocol-Version": "3"}
+    with client.websocket_connect("/api/v1/iot/ws", headers=ws_headers) as websocket:
+        hello = json.loads(websocket.receive_text())
+        assert hello["type"] == "hello"
+
+        websocket.send_text(json.dumps({"type": "listen", "state": "start", "mode": "manual"}))
+        websocket.send_bytes(b"\x00\x00\x00\x03abc")
+        websocket.send_text(json.dumps({"type": "listen", "state": "stop"}))
+
+        transcript = json.loads(websocket.receive_text())
+        failure = json.loads(websocket.receive_text())
+
+    assert transcript["type"] == "stt"
+    assert transcript["text"] == "Tôi muốn hỏi về sức khỏe."
+    assert failure["type"] == "alert"
+    assert "Tôi muốn hỏi về sức khỏe." not in caplog.text
+    assert "voice transcript sent (chars=25)" in caplog.text
+    assert "voice synthesis failed (worker_status=422 answer_chars=13)" in caplog.text
+
+
+def test_single_websocket_lease_and_voice_exchange_stays_in_memory(runtime, monkeypatch, caplog):
     from nanobio_backend.modules.iot import voice
 
     client, factory, settings = runtime
@@ -410,6 +473,7 @@ def test_single_websocket_lease_and_voice_exchange_stays_in_memory(runtime, monk
     monkeypatch.setattr(voice, "synthesize_audio", synthesize)
     monkeypatch.setattr(voice, "OllamaClient", FakeOllamaClient)
 
+    caplog.set_level("INFO", logger="nanobio.iot.voice")
     ws_headers = {"Authorization": f"Bearer {access}", "Protocol-Version": "3"}
     with client.websocket_connect("/api/v1/iot/ws", headers=ws_headers) as websocket:
         hello = json.loads(websocket.receive_text())
@@ -450,6 +514,9 @@ def test_single_websocket_lease_and_voice_exchange_stays_in_memory(runtime, monk
             for item in observed_messages
             if item["role"] == "system"
         )
+        assert "voice listening stopped (audio_frames=1 audio_bytes=3" in caplog.text
+        assert "voice turn response sent (tts_frames=1)" in caplog.text
+        assert "Tôi muốn hỏi về sức khỏe." not in caplog.text
 
         unlock = client.post(
             f"/api/v1/iot/devices/{device_id}/sensitive-unlock",

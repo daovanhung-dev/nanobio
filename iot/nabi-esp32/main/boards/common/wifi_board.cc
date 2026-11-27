@@ -164,7 +164,7 @@ void WifiBoard::OnNetworkEvent(NetworkEvent event, const std::string& data) {
             Blufi::GetInstance().deinit();
 #endif
             in_config_mode_ = false;
-            ESP_LOGI(TAG, "Connected to WiFi: %s", data.c_str());
+            ESP_LOGI(TAG, "Connected to WiFi");
 #if defined(CONFIG_NABI_ESP_ASSISTANT) || defined(CONFIG_NABI_ESP_CLOUD_ASSISTANT)
             UpdateNabiSetup(WifiSetupStage::kConnected, data);
             esp_timer_stop(nabi_setup_timer_);
@@ -177,7 +177,7 @@ void WifiBoard::OnNetworkEvent(NetworkEvent event, const std::string& data) {
             ESP_LOGI(TAG, "WiFi scanning");
             break;
         case NetworkEvent::Connecting:
-            ESP_LOGI(TAG, "WiFi connecting to %s", data.c_str());
+            ESP_LOGI(TAG, "Connecting to WiFi");
 #if defined(CONFIG_NABI_ESP_ASSISTANT) || defined(CONFIG_NABI_ESP_CLOUD_ASSISTANT)
             UpdateNabiSetup(WifiSetupStage::kConnecting, data);
 #endif
@@ -203,7 +203,9 @@ void WifiBoard::OnNetworkEvent(NetworkEvent event, const std::string& data) {
             UpdateNabiSetup(WifiSetupStage::kConnecting);
 #endif
             // Try to connect with the new credentials
-            TryWifiConnect();
+            if (!WifiManager::GetInstance().IsConnected()) {
+                TryWifiConnect();
+            }
             break;
         default:
             break;
@@ -279,6 +281,16 @@ void WifiBoard::SetNetworkEventCallback(NetworkEventCallback callback) {
 
 void WifiBoard::OnWifiConnectTimeout(void* arg) {
     auto* board = static_cast<WifiBoard*>(arg);
+    auto& provisioning = NabiEspProvisioning::GetInstance();
+    if (provisioning.IsLocalSetupInProgress() && WifiManager::GetInstance().IsConfigMode()) {
+        ESP_LOGW(TAG, "WiFi connection timed out during Nabi setup");
+        WifiManager::GetInstance().StopStation(true);
+        provisioning.MarkLocalSetupFailed("wifi_connect_timeout");
+#if defined(CONFIG_NABI_ESP_CLOUD_ASSISTANT)
+        board->UpdateNabiSetup(WifiSetupStage::kFailed, "", true);
+#endif
+        return;
+    }
     ESP_LOGW(TAG, "WiFi connection timeout, entering config mode");
 
     WifiManager::GetInstance().StopStation();

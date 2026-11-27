@@ -108,7 +108,7 @@ bool WifiManager::IsInitialized() const {
 
 // ==================== Station Mode ====================
 
-void WifiManager::StartStation() {
+void WifiManager::StartStation(bool keep_config_ap) {
     std::unique_lock<std::mutex> lock(mutex_);
 
     if (!initialized_) {
@@ -116,12 +116,17 @@ void WifiManager::StartStation() {
         return;
     }
     if (station_active_) {
-        ESP_LOGW(TAG, "Station already active");
-        return;
+        if (!keep_config_ap || !config_mode_active_) {
+            ESP_LOGW(TAG, "Station already active");
+            return;
+        }
+        ESP_LOGI(TAG, "Restarting station while keeping config AP active");
+        station_->Stop(true);
+        station_active_ = false;
     }
 
     // Auto-stop config AP if active
-    if (config_mode_active_) {
+    if (config_mode_active_ && !keep_config_ap) {
         ESP_LOGI(TAG, "Stopping config AP before starting station");
         config_ap_->Stop();
         config_mode_active_ = false;
@@ -140,24 +145,27 @@ void WifiManager::StartStation() {
     station_->SetHostname(config_.station_hostname);
 
     // Setup callbacks
-    station_->OnScanBegin([this]() {
-        NotifyEvent(WifiEvent::Scanning);
-    });
-    station_->OnConnect([this](const std::string& ssid) {
-        NotifyEvent(WifiEvent::Connecting, ssid);
-    });
-    station_->OnConnected([this](const std::string& ssid) {
-        NotifyEvent(WifiEvent::Connected, ssid);
-    });
-    station_->OnDisconnected([this](int reason) {
-        NotifyEvent(WifiEvent::Disconnected, std::to_string(reason));
-    });
+    station_->OnScanBegin([this]() { NotifyEvent(WifiEvent::Scanning); });
+    station_->OnConnect(
+        [this](const std::string& ssid) { NotifyEvent(WifiEvent::Connecting, ssid); });
+    station_->OnConnected(
+        [this](const std::string& ssid) { NotifyEvent(WifiEvent::Connected, ssid); });
+    station_->OnDisconnected(
+        [this](int reason) { NotifyEvent(WifiEvent::Disconnected, std::to_string(reason)); });
 
-    station_->Start();
+    const bool keep_config_ap_active = config_mode_active_ && keep_config_ap;
+    station_->Start(keep_config_ap_active);
     station_active_ = true;
+    lock.unlock();
+
+    // WifiStation starts the AP+STA scan synchronously. Notify consumers only
+    // after StartStation releases mutex_, since callbacks may query WifiManager.
+    if (keep_config_ap_active) {
+        NotifyEvent(WifiEvent::Scanning);
+    }
 }
 
-void WifiManager::StopStation() {
+void WifiManager::StopStation(bool keep_config_ap) {
     std::unique_lock<std::mutex> lock(mutex_);
 
     if (!station_active_) {
@@ -165,7 +173,7 @@ void WifiManager::StopStation() {
     }
 
     ESP_LOGI(TAG, "Stopping station");
-    station_->Stop();
+    station_->Stop(keep_config_ap && config_mode_active_);
     ESP_LOGI(TAG, "Station stopped");
     station_active_ = false;
 
@@ -283,6 +291,22 @@ void WifiManager::StopConfigAp() {
     lock.lock();
 }
 
+void WifiManager::StopConfigApPreservingStation() {
+    std::unique_lock<std::mutex> lock(mutex_);
+
+    if (!config_mode_active_) {
+        return;
+    }
+
+    ESP_LOGI(TAG, "Stopping config AP while preserving station");
+    config_ap_->Stop(station_active_);
+    config_mode_active_ = false;
+
+    lock.unlock();
+    NotifyEvent(WifiEvent::ConfigModeExit);
+    lock.lock();
+}
+
 bool WifiManager::IsConfigMode() const {
     std::lock_guard<std::mutex> lock(mutex_);
     return config_mode_active_;
@@ -290,13 +314,15 @@ bool WifiManager::IsConfigMode() const {
 
 std::string WifiManager::GetApSsid() const {
     std::lock_guard<std::mutex> lock(mutex_);
-    if (!config_mode_active_ || !config_ap_) return "";
+    if (!config_mode_active_ || !config_ap_)
+        return "";
     return config_ap_->GetSsid();
 }
 
 std::string WifiManager::GetApWebUrl() const {
     std::lock_guard<std::mutex> lock(mutex_);
-    if (!config_mode_active_ || !config_ap_) return "";
+    if (!config_mode_active_ || !config_ap_)
+        return "";
     return config_ap_->GetWebServerUrl();
 }
 

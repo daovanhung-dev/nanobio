@@ -40,7 +40,7 @@ public:
     void SetShowOtaConfig(bool show) { show_ota_config_ = show; }
     void SetShowSleepConfig(bool show) { show_sleep_config_ = show; }
     void Start();
-    void Stop();
+    void Stop(bool keep_station = false);
 #if !CONFIG_IDF_TARGET_ESP32P4
     void StartSmartConfig();
 #endif

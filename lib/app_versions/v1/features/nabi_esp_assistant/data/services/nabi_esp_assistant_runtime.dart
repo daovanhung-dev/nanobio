@@ -8,6 +8,7 @@ import 'package:nano_app/core/storage/nabi_esp_credential_vault.dart';
 import 'nabi_esp_android_bridge.dart';
 import 'nabi_esp_cloud_contract.g.dart';
 import 'nabi_esp_device_service.dart';
+import 'nabi_esp_setup_status_poller.dart';
 
 enum NabiEspAssistantStatus {
   idle,
@@ -34,7 +35,8 @@ class NabiEspAssistantRuntime extends ChangeNotifier {
 
   bool get isBusy => switch (status) {
     NabiEspAssistantStatus.scanningEsp ||
-    NabiEspAssistantStatus.provisioningEsp => true,
+    NabiEspAssistantStatus.provisioningEsp ||
+    NabiEspAssistantStatus.provisionAccepted => true,
     _ => false,
   };
 
@@ -160,6 +162,12 @@ class NabiEspAssistantRuntime extends ChangeNotifier {
       status = NabiEspAssistantStatus.provisionAccepted;
       errorMessage = null;
       _notify();
+      await NabiEspSetupStatusPoller(
+        readStatus: NabiEspAndroidBridge.getEspLocalStatus,
+      ).waitUntilVoiceReady(deviceId: deviceId);
+      status = NabiEspAssistantStatus.connected;
+      errorMessage = null;
+      _notify();
     } on PlatformException catch (exception) {
       status = NabiEspAssistantStatus.error;
       errorMessage = _friendlySetupError(exception);
@@ -216,6 +224,28 @@ class NabiEspAssistantRuntime extends ChangeNotifier {
     'esp_provision_rejected' =>
       'ESP chưa nhận được cấu hình. Kết nối lại Wi-Fi Nabi rồi thử lại.',
     'wifi_config_invalid' => 'Thông tin Wi-Fi chưa hợp lệ.',
+    'nvs_write_failed' || 'wifi_save_failed' =>
+      'ESP chưa lưu được cấu hình. Hãy thử gửi lại từ Wi-Fi Nabi.',
+    'wifi_connect_timeout' =>
+      'ESP chưa kết nối được Wi-Fi nhà. Kiểm tra lại tên và mật khẩu Wi-Fi.',
+    'server_auth_failed' =>
+      'ESP chưa đăng nhập được máy chủ. Hãy kiểm tra tài khoản Nabi rồi thử lại.',
+    'voice_connection_failed' || 'server_setup_timeout' =>
+      'Wi-Fi đã kết nối nhưng dịch vụ giọng nói chưa sẵn sàng. Hãy thử lại.',
+    'setup_restarted' =>
+      'ESP đã khởi động lại trong lúc cấu hình. Kết nối lại Wi-Fi Nabi rồi thử lại.',
+    'setup_wait_timeout' =>
+      'ESP vẫn chưa sẵn sàng. Hãy kiểm tra kết nối Wi-Fi rồi thử lại.',
+    'setup_status_unavailable' || 'esp_identity_changed' =>
+      'Không xác minh được trạng thái ESP. Hãy cập nhật firmware rồi thử lại.',
+    'setup_task_unavailable' ||
+    'setup_memory_unavailable' ||
+    'setup_failed' => 'ESP chưa thể lưu cấu hình lúc này. Hãy thử lại.',
+    'setup_ap_unavailable' || 'esp_provision_failed' =>
+      'Không đọc được trạng thái ESP. Kết nối lại Wi-Fi Nabi rồi thử lại.',
+    'setup_already_submitted' =>
+      'Cấu hình này đã được gửi. Hãy đợi ESP cập nhật trạng thái rồi thử lại.',
+    'nabi_setup_unavailable' => 'Chưa đọc được trạng thái ESP. Hãy thử lại.',
     'nabi_network_error' =>
       error.message ??
           'Không kết nối được tới ESP. Kiểm tra Wi-Fi Nabi rồi thử lại.',

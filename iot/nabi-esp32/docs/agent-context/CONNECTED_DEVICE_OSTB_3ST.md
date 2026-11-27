@@ -2,7 +2,7 @@
 
 ## Mục đích và phạm vi
 
-Lần đọc trực tiếp gần nhất được ghi ngày **2026-11-18**, sau khi build/nạp cloud contract v4 và kiểm tra boot/AP setup. App mới chưa chạy provisioning trên thiết bị; voice round trip chưa được nghiệm thu. Mọi task IoT/ESP32 phải đọc hồ sơ này trước khi chọn source hoặc chạy lệnh trên thiết bị. Chỉ áp dụng chân và giới hạn board khi target là OSTB 3ST; board khác phải dùng cấu hình riêng.
+Lần kiểm tra trực tiếp gần nhất ngày **2026-11-18**: app từng timeout trong lúc ESP giữ trạng thái `connecting_wifi`. Nguyên nhân là callback scan AP+STA gọi lại `WifiManager` khi mutex còn khóa. Firmware sửa đã được ghi riêng vào OTA0; sau reboot ESP kết nối Wi‑Fi, đăng nhập server và mở được WebSocket voice. Chưa thử một lượt hội thoại qua mic/loa; app UI chưa được kiểm tra lại sau khi ADB điện thoại rời kết nối. Mọi task IoT/ESP32 phải đọc hồ sơ này trước khi chọn source hoặc chạy lệnh trên thiết bị. Chỉ áp dụng chân và giới hạn board khi target là OSTB 3ST; board khác phải dùng cấu hình riêng.
 
 Hồ sơ tách dữ liệu thành ba mức bằng chứng:
 
@@ -10,7 +10,7 @@ Hồ sơ tách dữ liệu thành ba mức bằng chứng:
 - **Theo source/build:** lấy từ cấu hình board, hợp đồng dùng chung và artifact vừa build; không tự chứng minh hành vi kết nối với điện thoại.
 - **Chưa xác minh:** cần thử nghiệm hoặc bằng chứng vật lý chưa có.
 
-Trong lần ghi ngày 2026-11-18, chỉ đọc partition table và OTA metadata; không backup hoặc dump NVS, Wi-Fi credentials, token, khóa ghép đôi hay dữ liệu người dùng. Thao tác ghi chỉ nhắm app OTA0 tại `0x20000`; không ghi bootloader, partition table, OTA metadata, NVS, assets hay `nvs_user`. ACL serial tạm đã được gỡ sau khi hoàn tất thao tác thiết bị.
+Trong các lần thao tác ngày 2026-11-18, không backup hoặc dump NVS, Wi-Fi credentials, token, khóa ghép đôi hay dữ liệu người dùng. Hai lần ghi firmware chỉ nhắm app OTA0 tại `0x20000`; không ghi bootloader, partition table, OTA metadata, NVS, assets hay `nvs_user`. ACL serial tạm đã được gỡ sau khi hoàn tất thao tác thiết bị.
 
 ## Đọc trực tiếp từ thiết bị
 
@@ -27,8 +27,8 @@ Trong lần ghi ngày 2026-11-18, chỉ đọc partition table và OTA metadata;
 | Flash Encryption | Tắt; `SPI_BOOT_CRYPT_CNT=0` | `esptool get-security-info`, đọc trước khi ghi ngày 2026-10-23 |
 | Firmware project | Nabi; preserved OTA compatibility SKU `ostb-xiaozhi-3st` | Serial boot sau khi ghi app |
 | Firmware version/build cuối đọc từ board | Nabi `2.5.3`, ESP-IDF `v6.1`, locale `vi-VN`, cloud contract v4 | Boot log ngày 2026-11-18 |
-| App image hiện đã nạp | 2.759.072 byte (`0x2a19a0`), SHA-256 `d9f083822b8f3d90a70a484fecefbac894ea760c90683e970053eea93a844e7a` | esptool ghi OTA0 và xác minh hash thành công |
-| App slot được chọn khi nạp | `ota_0`, offset `0x20000` | OTA metadata trước khi ghi: sequence `1`, CRC hợp lệ; metadata không bị ghi. Hard reset sau khi ghi. |
+| App image hiện đã nạp | 2.762.400 byte (`0x2a26a0`), SHA-256 `91e8770458488c2177a28c2d694c9be8f0b2f56b8baafb64ab56775b8f77539d` | ESP-IDF `app-flash` ghi OTA0 và xác minh hash ngày 2026-11-18 |
+| App slot được chọn khi nạp | `ota_0`, offset `0x20000` | OTA metadata trước và sau khi ghi: sequence `1`, CRC hợp lệ; metadata được giữ nguyên. Chỉ app image được ghi. |
 | NVS | Không dump hoặc ghi trực tiếp qua flash trong lượt này | Lệnh ghi chỉ nhắm app OTA0; không có lệnh ghi/erase NVS |
 
 ### Partition table đang nạp
@@ -46,13 +46,14 @@ Trong lần ghi ngày 2026-11-18, chỉ đọc partition table và OTA metadata;
 
 ### Boot và kết nối đã kiểm tra
 
-- Cloud image contract v4 boot qua `After board/audio init`; firmware ghi nhận sẵn sàng cho local Wi-Fi provisioning và hiển thị trạng thái cấu hình AP.
-- Chưa dùng APK mới để gọi `/nabi/status`/`/nabi/provision`, đăng nhập thiết bị, xác nhận Wi-Fi nhà hoặc chạy voice round trip. Boot/AP log không chứng minh các bước đó; người dùng sẽ chạy APK sau.
-- Đã đọc OTA metadata ngay trước khi ghi: sequence `1`, CRC hợp lệ, chọn OTA0. Chỉ app image tại `0x20000` được ghi; NVS và OTA metadata không bị ghi.
-- Lịch sử E2E ngày 2026-10-23: Nabi mở Android LocalOnlyHotspot và foreground service; BLE Security 2 provisioning, DHCP, HTTP OTA config và WebSocket v3/control ACK đã được thử với firmware trước đó. Không lặp lại các bước E2E này sau lần build ngày 2026-11-14.
-- Lịch sử xử lý thoại ngày 2026-10-23: lượt Whisper/LLM trên điện thoại thử nghiệm vượt thời gian chờ; phản hồi TTS/âm thanh đầu-cuối chưa được nghiệm thu.
-- ACL `u:daovh:rw` đã gỡ sau khi thao tác hoàn tất. Không ghi token, key, mã ghép đôi, SSID hoặc mật khẩu vào hồ sơ.
-- Chưa có ảnh/video để xác nhận nội dung hiển thị LCD; boot/khởi tạo driver không phải bằng chứng hiển thị vật lý.
+- Trước khi sửa, phone đang ở subnet AP ESP; GET `/nabi/status` trả `connecting_wifi` lặp lại trong khi app báo timeout.
+- Regression test xác nhận nhánh scan AP+STA dispatch sự kiện sau khi `WifiManager` nhả mutex; firmware build thành công với ESP-IDF 6.1.
+- App image mới được ghi ở OTA0 `0x20000`; esptool xác minh hash. NVS, OTA metadata, partition table và assets được giữ nguyên.
+- Sau khi ghi, log nối tiếp xác nhận ESP kết nối Wi‑Fi và server chấp nhận device credentials. Lần mở WebSocket đầu tiên thất bại; sau reboot kiểm tra, log xác nhận kênh Nabi cloud WebSocket đã sẵn sàng.
+- Server `/health/ready` trả HTTP 200; `nanobio-backend`, `nanobio-iot-speech-worker` và `ollama` đều active.
+- Điện thoại rời ADB sau khi nạp nên chưa kiểm tra lại UI/poller trên thiết bị. Kiểm thử poller Flutter hiện có vẫn pass.
+- Chưa phát câu nói qua mic/loa để xác nhận STT → AI → TTS end-to-end. Không ghi token, key, mã ghép đôi, SSID hoặc mật khẩu vào hồ sơ.
+- Đã gỡ ACL serial tạm `u:daovh:rw` sau khi kiểm tra. Chưa có ảnh/video để xác nhận nội dung LCD; log khởi tạo không phải bằng chứng hiển thị vật lý.
 
 ## Cấu hình OSTB 3ST trong source/build
 
@@ -71,14 +72,17 @@ Giá trị dưới đây mô tả source/build, không phải phép đọc từn
 | Nút | Boot GPIO 0; volume down/up GPIO 39/40 |
 | Cloud assistant transport | Cloud contract v4; voice protocol v3; device-login qua `https://nanobio.s2w.click/api/v1/iot/devices/credentials/login`; WSS `/api/v1/iot/ws`; cấu hình tại WPA2 AP `192.168.4.1`, không cần mobile data |
 | Cloud AP protection | AP WPA2 `Nabi-xxxx`; mật khẩu tạm 8 chữ số trên màn hình; mỗi phiên nhận một lần provision rồi chuyển sang station |
-| Cloud contract v4 artifact | `iot/nabi-esp32/build/nabi.bin`, 2.759.072 byte, SHA-256 `d9f083822b8f3d90a70a484fecefbac894ea760c90683e970053eea93a844e7a` | ESP-IDF 6.1 build, OTA0 flash/hash verification và boot/AP mode pass |
+| Image AP-status trước sửa giới hạn khóa NVS | 2.762.128 byte, SHA-256 `e2436a7e42b4efb021755661d07bf88aa9cc9e81055adff7ab4e0d6847259eaf` | Image trước đó; được thay bằng bản sửa ngày 2026-11-18 |
+| Cloud contract v4 + NVS-key + APSTA deadlock fix image hiện trên board | `iot/nabi-esp32/build/nabi.bin`, 2.762.400 byte, SHA-256 `91e8770458488c2177a28c2d694c9be8f0b2f56b8baafb64ab56775b8f77539d` | ESP-IDF 6.1 build; app-only OTA0 flash/hash verify, Wi‑Fi/server auth và WSS-ready log ngày 2026-11-18 |
 | Local phone-AI profile | Contract v3; TCP port `8386`; OTA `/nabi/ota/`; WebSocket `/nabi/v1/`; provisioning BLE Security 2 |
 | Phone-local hotspot | Android LocalOnlyHotspot cấp SSID/mật khẩu theo phiên; không cố định `NabiAI`/`12345678` |
 | OTA source fallback | `CONFIG_OTA_URL=http://0.0.0.0:8386/nabi/ota/`, `CONFIG_OTA_URL_IGNORE_NVS=y`; lúc đã có gateway DHCP, firmware tạo URL `http://<gateway>:8386/nabi/ota/` |
 
 ## Giới hạn kết luận và việc còn lại
 
-- Firmware cloud contract v4 đã được ghi riêng vào OTA0 live, xác minh hash và boot tới board/audio initialization; log xác nhận firmware sẵn sàng cho cấu hình AP. Không backup hoặc ghi NVS/OTA metadata/partition table.
-- Chưa nghiệm thu luồng trả lời giọng nói hoàn chỉnh, hồi phục sau nhiều chu kỳ tắt/bật hotspot, chế độ màn hình khóa/Doze hoặc hội thoại sau khi ngắt Internet. Hiệu năng local AI trên điện thoại thử chưa đạt phản hồi trong thời gian quan sát.
+- Firmware cloud contract v4, sửa provisioning/NVS và deadlock AP+STA đã được build và ghi riêng vào OTA0 live; ESP kết nối Wi‑Fi, xác thực server, rồi mở WebSocket voice sau reboot.
+- Chưa kiểm tra lại màn hình app hoặc trạng thái poller bằng điện thoại sau lần nạp mới. Unit test poller pass; lần provisioning hiện tại đã lưu cấu hình trước khi deadlock được sửa.
+- Chưa nghiệm thu lượt trả lời thoại STT → AI → TTS, hồi phục sau nhiều chu kỳ tắt/bật hoặc hành vi khi app ở nền. Lần mở WSS đầu sau nạp bị từ chối; lần reboot kế tiếp mở thành công, nên cần theo dõi khi test giọng nói.
+- Hiệu năng local AI trên điện thoại thử trước đây chưa đạt phản hồi trong thời gian quan sát.
 - Feature Hub vẫn giữ cổng Tech/QA/Privacy trước phát hành. Chưa có ảnh/video LCD. Không suy ra hình LCD từ log khởi tạo.
-- Cloud contract v4 đã được ghi và esptool xác minh byte/hash; board/audio init và AP config mode đã thấy trong boot log. Chưa nghiệm thu v4 AP provisioning qua app, device-login/refresh/revoke, WSS voice, consent hoặc TTS. Nếu board/firmware/partition hoặc host thay đổi, đọc lại thiết bị trước thao tác; giữ ranh giới giữa dữ liệu đo trực tiếp, source/build và chưa xác minh. Không ghi mật khẩu, token, khóa ghép đôi, transcript, audio, MAC đầy đủ hoặc serial vào agent context.
+- Cloud contract v4 app image đã được ghi và esptool xác minh byte/hash; Wi‑Fi, server device login và kết nối WSS voice đã được thấy trên board. Chưa nghiệm thu âm thanh đầu-cuối, consent, revoke hoặc app UI sau lần cập nhật. Nếu board/firmware/partition hoặc host thay đổi, đọc lại thiết bị trước thao tác; giữ ranh giới giữa dữ liệu đo trực tiếp, source/build và chưa xác minh. Không ghi mật khẩu, token, khóa ghép đôi, transcript, audio, MAC đầy đủ hoặc serial vào agent context.

@@ -555,7 +555,7 @@ class _NabiEspAssistantPageState extends State<NabiEspAssistantPage> {
     NabiEspAssistantStatus.provisioningEsp =>
       'Đang gửi Wi-Fi nhà bạn tới ESP qua kết nối riêng tại chỗ.',
     NabiEspAssistantStatus.provisionAccepted =>
-      'ESP đã nhận cấu hình và đang kết nối Wi-Fi nhà để đăng nhập máy chủ. Khi điện thoại có Internet, hãy làm mới danh sách thiết bị.',
+      'ESP đã nhận cấu hình. Nabi đang xác nhận Wi-Fi, đăng nhập máy chủ và mở dịch vụ giọng nói.',
     NabiEspAssistantStatus.connected =>
       'Thiết bị đã được liên kết. Có thể đóng ứng dụng; ESP tự kết nối khi khởi động.',
     NabiEspAssistantStatus.error => 'Không hoàn tất được bước vừa rồi.',

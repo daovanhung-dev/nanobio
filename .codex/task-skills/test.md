@@ -2,7 +2,7 @@
 
 - Canonical key: test
 - Workflow: .codex/workflows/test.md
-- Generated from 33 worklog(s).
+- Generated from 35 worklog(s).
 
 ## When To Read
 
@@ -37,6 +37,8 @@
 - Historical task type: bugfix/coding/test/docs (1)
 - Historical task type: Feature / coding, test, build và xác minh firmware IoT (1)
 - Historical task type: Build firmware, kiểm tra server, nạp và xác minh boot trên thiết bị thật; cập nhật hồ sơ triển khai. (1)
+- Historical task type: Bug fix firmware/app, build và nạp firmware vào board OSTB 3ST. (1)
+- Historical task type: bugfix firmware, build/flash và kiểm chứng thiết bị (1)
 
 ## Common Modules
 

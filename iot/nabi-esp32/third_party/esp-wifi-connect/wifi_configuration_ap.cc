@@ -196,7 +196,7 @@ void WifiConfigurationAp::StartAccessPoint()
     ESP_ERROR_CHECK(esp_wifi_set_band_mode(WIFI_BAND_MODE_2G_ONLY));
 #endif
 
-    ESP_LOGI(TAG, "Access Point started with SSID %s", ssid.c_str());
+    ESP_LOGI(TAG, "Configuration access point started");
 
     // 加载高级配置
     ota_url_.clear();
@@ -372,11 +372,12 @@ void WifiConfigurationAp::StartWebServer()
             httpd_resp_sendstr_chunk(req, support_5g ? "true" : "false");
             httpd_resp_sendstr_chunk(req, ",\"aps\":[");
             for (int i = 0; i < this_->ap_records_.size(); i++) {
-                ESP_LOGI(TAG, "SSID: %s, RSSI: %d, Authmode: %d",
-                    (char *)this_->ap_records_[i].ssid, this_->ap_records_[i].rssi, this_->ap_records_[i].authmode);
+                ESP_LOGI(TAG, "Found Wi-Fi network, RSSI: %d, Authmode: %d",
+                         this_->ap_records_[i].rssi, this_->ap_records_[i].authmode);
                 char buf[128];
                 snprintf(buf, sizeof(buf), "{\"ssid\":\"%s\",\"rssi\":%d,\"authmode\":%d}",
-                    (char *)this_->ap_records_[i].ssid, this_->ap_records_[i].rssi, this_->ap_records_[i].authmode);
+                         (char*)this_->ap_records_[i].ssid, this_->ap_records_[i].rssi,
+                         this_->ap_records_[i].authmode);
                 httpd_resp_sendstr_chunk(req, buf);
                 if (i < this_->ap_records_.size() - 1) {
                     httpd_resp_sendstr_chunk(req, ",");
@@ -889,26 +890,21 @@ bool WifiConfigurationAp::ConnectToWifi(const std::string &ssid, const std::stri
         ESP_ERROR_CHECK(esp_wifi_set_config(WIFI_IF_STA, &wifi_config));
         auto ret = esp_wifi_connect();
         if (ret != ESP_OK) {
-            ESP_LOGE(TAG,
-                "esp_wifi_connect failed: %d (attempt %d/%d)",
-                ret, attempt, kMaxAttempts);
+            ESP_LOGE(TAG, "esp_wifi_connect failed: %d (attempt %d/%d)", ret, attempt,
+                     kMaxAttempts);
             continue;
         }
-        ESP_LOGI(TAG, "Connecting to WiFi %s (attempt %d/%d)",
-            ssid.c_str(), attempt, kMaxAttempts);
+        ESP_LOGI(TAG, "Connecting to WiFi (attempt %d/%d)", attempt, kMaxAttempts);
 
         // Wait for the connection to complete for 10 or 25 seconds.
-        EventBits_t bits = xEventGroupWaitBits(
-            event_group_,
-            WIFI_CONNECTED_BIT | WIFI_FAIL_BIT,
-            pdTRUE,
-            pdFALSE,
+        EventBits_t bits =
+            xEventGroupWaitBits(event_group_, WIFI_CONNECTED_BIT | WIFI_FAIL_BIT, pdTRUE, pdFALSE,
 #ifdef CONFIG_SOC_WIFI_SUPPORT_5G
-            pdMS_TO_TICKS(25000)
+                                pdMS_TO_TICKS(25000)
 #else
-            pdMS_TO_TICKS(10000)
+                                pdMS_TO_TICKS(10000)
 #endif
-        );
+            );
 
         if (bits & WIFI_CONNECTED_BIT) {
             connected = true;
@@ -925,11 +921,9 @@ bool WifiConfigurationAp::ConnectToWifi(const std::string &ssid, const std::stri
                 // a no-op on slow / event-dropping APs.
                 esp_wifi_disconnect();
             }
-            ESP_LOGW(TAG,
-                "Attempt %d/%d %s%s",
-                attempt, kMaxAttempts,
-                timed_out ? "timed out (driver may still be connecting)" : "failed",
-                attempt < kMaxAttempts ? " — will retry" : "");
+            ESP_LOGW(TAG, "Attempt %d/%d %s%s", attempt, kMaxAttempts,
+                     timed_out ? "timed out (driver may still be connecting)" : "failed",
+                     attempt < kMaxAttempts ? " — will retry" : "");
         }
     }
     is_connecting_ = false;
@@ -939,19 +933,16 @@ bool WifiConfigurationAp::ConnectToWifi(const std::string &ssid, const std::stri
         if (esp_wifi_sta_get_ap_info(&ap_info) == ESP_OK) {
             last_connected_channel_ = ap_info.primary;
         }
-        ESP_LOGI(TAG, "Connected to WiFi %s, channel %u", ssid.c_str(), last_connected_channel_);
+        ESP_LOGI(TAG, "Connected to WiFi, channel %u", last_connected_channel_);
         esp_wifi_disconnect();
         return true;
     } else {
-        ESP_LOGE(TAG,
-            "Failed to connect to WiFi %s after %d attempts",
-            ssid.c_str(), kMaxAttempts);
+        ESP_LOGE(TAG, "Failed to connect to WiFi after %d attempts", kMaxAttempts);
         return false;
     }
 }
 
-void WifiConfigurationAp::Save(const std::string &ssid, const std::string &password)
-{
+void WifiConfigurationAp::Save(const std::string& ssid, const std::string& password) {
     uint8_t channel = last_connected_channel_;
     if (channel == 0) {
         std::lock_guard<std::mutex> lock(mutex_);
@@ -962,17 +953,16 @@ void WifiConfigurationAp::Save(const std::string &ssid, const std::string &passw
             }
         }
     }
-    ESP_LOGI(TAG, "Save SSID %s channel %u", ssid.c_str(), channel);
+    ESP_LOGI(TAG, "Saving Wi-Fi network on channel %u", channel);
     SsidManager::GetInstance().AddSsid(ssid, password, channel);
 }
 
-void WifiConfigurationAp::OnExitRequested(std::function<void()> callback)
-{
+void WifiConfigurationAp::OnExitRequested(std::function<void()> callback) {
     on_exit_requested_ = callback;
 }
 
-void WifiConfigurationAp::WifiEventHandler(void* arg, esp_event_base_t event_base, int32_t event_id, void* event_data)
-{
+void WifiConfigurationAp::WifiEventHandler(void* arg, esp_event_base_t event_base, int32_t event_id,
+                                           void* event_data) {
     WifiConfigurationAp* self = static_cast<WifiConfigurationAp*>(arg);
     if (event_id == WIFI_EVENT_AP_STACONNECTED) {
         wifi_event_ap_staconnected_t* event = (wifi_event_ap_staconnected_t*) event_data;
@@ -1037,27 +1027,29 @@ void WifiConfigurationAp::SmartConfigEventHandler(void *arg, esp_event_base_t ev
         case SC_EVENT_FOUND_CHANNEL:
             ESP_LOGI(TAG, "Found SmartConfig channel");
             break;
-        case SC_EVENT_GOT_SSID_PSWD:{
+        case SC_EVENT_GOT_SSID_PSWD: {
             ESP_LOGI(TAG, "Got SmartConfig credentials");
-            smartconfig_event_got_ssid_pswd_t *evt = (smartconfig_event_got_ssid_pswd_t *)event_data;
+            smartconfig_event_got_ssid_pswd_t* evt = (smartconfig_event_got_ssid_pswd_t*)event_data;
 
             char ssid[33] = {0};
             char password[65] = {0};
             memcpy(ssid, evt->ssid, sizeof(evt->ssid));
             memcpy(password, evt->password, sizeof(evt->password));
-            ESP_LOGI(TAG, "SmartConfig SSID: %s, Password: %s", ssid, password);
+            ESP_LOGI(TAG, "Received Wi-Fi setup data");
             // 尝试连接WiFi会失败，故不连接
             self->Save(ssid, password);
             // 延迟退出配网模式
-            xTaskCreate([](void *ctx){
-                ESP_LOGI(TAG, "Exiting config mode in 1 second");
-                vTaskDelay(pdMS_TO_TICKS(1000));
-                auto* self = static_cast<WifiConfigurationAp*>(ctx);
-                if (self->on_exit_requested_) {
-                    self->on_exit_requested_();
-                }
-                vTaskDelete(NULL);
-            }, "exit_config_task", 4096, self, 5, NULL);
+            xTaskCreate(
+                [](void* ctx) {
+                    ESP_LOGI(TAG, "Exiting config mode in 1 second");
+                    vTaskDelay(pdMS_TO_TICKS(1000));
+                    auto* self = static_cast<WifiConfigurationAp*>(ctx);
+                    if (self->on_exit_requested_) {
+                        self->on_exit_requested_();
+                    }
+                    vTaskDelete(NULL);
+                },
+                "exit_config_task", 4096, self, 5, NULL);
             break;
         }
         case SC_EVENT_SEND_ACK_DONE:
@@ -1067,9 +1059,9 @@ void WifiConfigurationAp::SmartConfigEventHandler(void *arg, esp_event_base_t ev
         }
     }
 }
-#endif // !CONFIG_IDF_TARGET_ESP32P4
+#endif  // !CONFIG_IDF_TARGET_ESP32P4
 
-void WifiConfigurationAp::Stop() {
+void WifiConfigurationAp::Stop(bool keep_station) {
 #if !CONFIG_IDF_TARGET_ESP32P4
     // 停止SmartConfig服务
     if (sc_event_instance_) {
@@ -1108,9 +1100,14 @@ void WifiConfigurationAp::Stop() {
         instance_got_ip_ = nullptr;
     }
 
-    // 停止WiFi（但不 deinit，WiFi 驱动由 WifiManager 管理）
-    esp_wifi_stop();
-    
+    // Stop only the AP interface when a station connection is already active.
+    // Otherwise stop the shared driver as before.
+    if (keep_station) {
+        ESP_ERROR_CHECK(esp_wifi_set_mode(WIFI_MODE_STA));
+    } else {
+        esp_wifi_stop();
+    }
+
     // 销毁网络接口
     if (ap_netif_) {
         esp_netif_destroy_default_wifi(ap_netif_);

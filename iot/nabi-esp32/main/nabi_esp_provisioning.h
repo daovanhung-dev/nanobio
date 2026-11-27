@@ -27,6 +27,9 @@ public:
     std::string GetCloudDeviceId() const;
     std::string GetCloudAccessToken() const;
     std::string GetCloudWebsocketUrl() const;
+    bool IsLocalSetupInProgress() const;
+    void MarkLocalSetupFailed(const char* error_code);
+    void MarkLocalVoiceReady();
 
 private:
     NabiEspProvisioning() = default;
@@ -56,8 +59,25 @@ private:
     static esp_err_t HandleLocalStatus(httpd_req_t* request);
     static esp_err_t HandleLocalProvision(httpd_req_t* request);
     static void StartWifiTask(void* context);
+    static void CloseConfigApAfterReadyTask(void* context);
+
+    enum class LocalSetupState : uint8_t {
+        kIdle,
+        kSaving,
+        kConnectingWifi,
+        kAuthenticatingServer,
+        kVoiceReady,
+        kFailed,
+    };
+
+    void SetLocalSetupState(LocalSetupState state, const char* error_code = nullptr);
+    LocalSetupState GetLocalSetupState() const;
 
     mutable std::mutex config_session_mutex_;
     std::string config_access_code_;
     std::atomic_bool config_session_consumed_{false};
+    std::atomic<LocalSetupState> local_setup_state_{LocalSetupState::kIdle};
+    mutable std::mutex local_setup_mutex_;
+    std::string local_setup_error_code_;
+    std::atomic_bool close_ap_task_started_{false};
 };

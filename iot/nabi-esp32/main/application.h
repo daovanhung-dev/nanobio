@@ -13,6 +13,7 @@
 #include <functional>
 #include <cstdint>
 #include <vector>
+#include <atomic>
 
 #include "protocol.h"
 #include "ota.h"
@@ -37,6 +38,8 @@
 #define MAIN_EVENT_STATE_CHANGED        (1 << 12)
 #define MAIN_EVENT_PLAYBACK_DRAINED     (1 << 13)
 #define MAIN_EVENT_STARTUP_HINT_TIMEOUT (1 << 14)
+#define MAIN_EVENT_VAD_SPEECH           (1 << 15)
+#define MAIN_EVENT_VAD_SILENCE          (1 << 16)
 
 enum AecMode {
     kAecOff,
@@ -155,6 +158,15 @@ private:
     bool assets_version_checked_ = false;
     bool play_popup_on_listening_ = false;  // Flag to play popup sound after state changes to listening
     bool pending_listening_start_ = false;  // Waiting for playback to drain before starting listening (auto mode)
+    std::atomic_bool vad_voice_active_{false};
+    std::atomic<uint32_t> server_audio_packets_{0};
+    bool auto_listening_speech_seen_ = false;
+    bool auto_listening_stop_requested_ = false;
+    int64_t auto_listening_started_at_us_ = 0;
+    int64_t auto_listening_silence_since_us_ = 0;
+    uint32_t auto_listening_uplink_packets_ = 0;
+    uint32_t auto_listening_uplink_bytes_ = 0;
+    uint32_t auto_listening_uplink_failures_ = 0;
     int clock_ticks_ = 0;
     TaskHandle_t activation_task_handle_ = nullptr;
 

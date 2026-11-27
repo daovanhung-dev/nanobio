@@ -1,6 +1,7 @@
 #ifndef SSID_MANAGER_H
 #define SSID_MANAGER_H
 
+#include <esp_err.h>
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -25,6 +26,7 @@ public:
     void RemoveSsid(int index);
     void SetDefaultSsid(int index);
     void Clear();
+    esp_err_t ReplaceWithSingleSsid(const std::string& ssid, const std::string& password);
     const std::vector<SsidItem>& GetSsidList() const { return ssid_list_; }
     std::vector<uint8_t> GetSavedChannels() const;
 
@@ -33,7 +35,7 @@ private:
     ~SsidManager();
 
     void LoadFromNvs();
-    void SaveToNvs();
+    esp_err_t SaveToNvs();
 
     std::vector<SsidItem> ssid_list_;
 };

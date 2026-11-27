@@ -61,6 +61,12 @@ class NabiEspPlatformBridge(
                 val value = action()
                 Handler(Looper.getMainLooper()).post { result.success(value) }
             } catch (exception: Exception) {
+                if (exception is NabiEspLocalProvisionFailure) {
+                    Handler(Looper.getMainLooper()).post {
+                        result.error(exception.code, null, null)
+                    }
+                    return@Thread
+                }
                 val message = if (exception is IllegalStateException) {
                     exception.message ?: "Không thể hoàn tất thao tác với ESP. Hãy thử lại."
                 } else {

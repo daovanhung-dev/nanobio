@@ -1491,3 +1491,17 @@ Raw risk/failure/skip history extracted from worklogs. This file is not part of 
 - docs/worklog/2026-11-18/001-worklog-nabi-esp-cloud-v4-flash.md :: ## Lỗi/Rủi ro
 - docs/worklog/2026-11-18/001-worklog-nabi-esp-cloud-v4-flash.md :: - Chưa fix: chưa có app provisioning tới ESP, device-login thực tế, Wi-Fi nhà, voice round trip, token refresh/revoke, consent hoặc reconnect acceptance.
 - docs/worklog/2026-11-18/001-worklog-nabi-esp-cloud-v4-flash.md :: - Cần kiểm tra tiếp: người dùng chạy APK mới, đăng nhập khi điện thoại có Internet, nối AP để cấu hình; sau đó xác minh ESP kết nối Wi-Fi nhà và voice server. Giữ release gate đóng tới khi Tech/QA/Privacy review và nghiệm thu.
+- docs/worklog/2026-11-18/002-worklog-nabi-esp-provision-reset.md :: - Giữ AP trong khi ESP thử nối STA; Wi-Fi/auth/voice failure được biểu diễn qua `/nabi/status`; chỉ đóng AP sau khi voice channel sẵn sàng.
+- docs/worklog/2026-11-18/002-worklog-nabi-esp-provision-reset.md :: - `iot/nabi-esp32/main/application.cc`, `main.cc`, `main/boards/common/wifi_board.cc` — chuyển trạng thái lỗi/sẵn sàng, timeout và log reset an toàn.
+- docs/worklog/2026-11-18/002-worklog-nabi-esp-provision-reset.md :: ## Lỗi/Rủi ro
+- docs/worklog/2026-11-18/002-worklog-nabi-esp-provision-reset.md :: - Cần kiểm tra tiếp: cài debug APK, đăng nhập khi điện thoại có Internet, cấu hình qua AP và xác nhận `voice_ready`; nếu lỗi, thu log đã loại bỏ SSID/credential/token/MAC đầy đủ.
+- docs/worklog/2026-11-18/002-worklog-nabi-esp-provision-reset.md :: - Điểm tốn token/chưa tối ưu: cần log tái hiện ban đầu để phân biệt reset thực với AP restart do timeout.
+- docs/worklog/2026-11-18/003-worklog-nabi-esp-nvs-key-limit.md :: - Đọc `NVS_KEY_NAME_MAX_SIZE` trong ESP-IDF 6.1: 16 byte gồm NUL, tương đương tối đa 15 ký tự. Firmware trước đó dùng `account_password` (16) và `provision_pending` (17); lệnh ghi account chắc chắn bị từ chối ở khóa đầu tiên và trả `nvs_write_failed`, trước khi lưu Wi-Fi.
+- docs/worklog/2026-11-18/003-worklog-nabi-esp-nvs-key-limit.md :: ## Lỗi/Rủi ro
+- docs/worklog/2026-11-18/003-worklog-nabi-esp-nvs-key-limit.md :: - Cần kiểm tra tiếp: gửi lại cấu hình từ app và xác nhận `/nabi/status` đạt `voice_ready`; không dump NVS.
+- docs/worklog/2026-11-18/004-worklog-nabi-esp-apsta-deadlock.md :: - Tái hiện trạng thái: app timeout; ESP `/nabi/status` vẫn `connecting_wifi`.
+- docs/worklog/2026-11-18/004-worklog-nabi-esp-apsta-deadlock.md :: - `idf.py -p /dev/ttyACM0 app-flash`: lần đầu FAIL trước khi flash do đường dẫn Python của môi trường không khớp; chạy lại bằng Python môi trường ESP-IDF và thành công.
+- docs/worklog/2026-11-18/004-worklog-nabi-esp-apsta-deadlock.md :: - Hội thoại mic/loa: SKIPPED - chưa có tương tác âm thanh vật lý; điện thoại rời ADB sau khi nạp.
+- docs/worklog/2026-11-18/004-worklog-nabi-esp-apsta-deadlock.md :: ## Loi/Rui ro
+- docs/worklog/2026-11-18/004-worklog-nabi-esp-apsta-deadlock.md :: - Chua fix: lần WSS đầu tiên sau nạp bị HTTP 403; lần reboot kế tiếp thành công. Chưa xác định lý do lần từ chối đầu.
+- docs/worklog/2026-11-18/004-worklog-nabi-esp-apsta-deadlock.md :: - Can kiem tra tiep: xác nhận app kết thúc spinner trên điện thoại và thử một lượt STT → AI → TTS thật.

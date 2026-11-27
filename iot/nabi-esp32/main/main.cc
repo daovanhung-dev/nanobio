@@ -1,18 +1,20 @@
-#include <esp_log.h>
-#include <esp_err.h>
-#include <nvs.h>
-#include <nvs_flash.h>
 #include <driver/gpio.h>
+#include <esp_err.h>
 #include <esp_event.h>
+#include <esp_log.h>
+#include <esp_system.h>
 #include <freertos/FreeRTOS.h>
 #include <freertos/task.h>
+#include <nvs.h>
+#include <nvs_flash.h>
 
 #include "application.h"
 
 #define TAG "main"
 
-extern "C" void app_main(void)
-{
+extern "C" void app_main(void) {
+    ESP_LOGI(TAG, "Reset reason: %d", static_cast<int>(esp_reset_reason()));
+
     // Initialize NVS flash for WiFi configuration
     esp_err_t ret = nvs_flash_init();
     if (ret == ESP_ERR_NVS_NO_FREE_PAGES || ret == ESP_ERR_NVS_NEW_VERSION_FOUND) {

@@ -6,45 +6,108 @@
 #define TAG "Settings"
 
 Settings::Settings(const std::string& ns, bool read_write) : ns_(ns), read_write_(read_write) {
-    nvs_open(ns.c_str(), read_write_ ? NVS_READWRITE : NVS_READONLY, &nvs_handle_);
+    open_error_ = nvs_open(ns.c_str(), read_write_ ? NVS_READWRITE : NVS_READONLY, &nvs_handle_);
 }
 
 Settings::~Settings() {
     if (nvs_handle_ != 0) {
         if (read_write_ && dirty_) {
-            ESP_ERROR_CHECK(nvs_commit(nvs_handle_));
+            const auto result = nvs_commit(nvs_handle_);
+            if (result != ESP_OK) {
+                ESP_LOGE(TAG, "Could not commit settings namespace %s: %s", ns_.c_str(),
+                         esp_err_to_name(result));
+            }
         }
         nvs_close(nvs_handle_);
     }
 }
 
 std::string Settings::GetString(const std::string& key, const std::string& default_value) {
-    if (nvs_handle_ == 0) {
-        return default_value;
-    }
-
-    size_t length = 0;
-    if (nvs_get_str(nvs_handle_, key.c_str(), nullptr, &length) != ESP_OK) {
-        return default_value;
-    }
-
     std::string value;
-    value.resize(length);
-    ESP_ERROR_CHECK(nvs_get_str(nvs_handle_, key.c_str(), value.data(), &length));
-    while (!value.empty() && value.back() == '\0') {
-        value.pop_back();
+    if (GetStringChecked(key, value) != ESP_OK) {
+        return default_value;
     }
     return value;
 }
 
+esp_err_t Settings::GetStringChecked(const std::string& key, std::string& value) {
+    value.clear();
+    if (open_error_ != ESP_OK || nvs_handle_ == 0) {
+        return open_error_ == ESP_OK ? ESP_ERR_INVALID_STATE : open_error_;
+    }
+    size_t length = 0;
+    auto result = nvs_get_str(nvs_handle_, key.c_str(), nullptr, &length);
+    if (result != ESP_OK) {
+        return result;
+    }
+    value.resize(length);
+    result = nvs_get_str(nvs_handle_, key.c_str(), value.data(), &length);
+    if (result != ESP_OK) {
+        value.clear();
+        return result;
+    }
+    while (!value.empty() && value.back() == '\0') {
+        value.pop_back();
+    }
+    return ESP_OK;
+}
+
 void Settings::SetString(const std::string& key, const std::string& value) {
-    if (read_write_) {
-        ESP_ERROR_CHECK(nvs_set_str(nvs_handle_, key.c_str(), value.c_str()));
-        dirty_ = true;
-    } else {
-        ESP_LOGW(TAG, "Namespace %s is not open for writing", ns_.c_str());
+    const auto result = SetStringChecked(key, value);
+    if (result != ESP_OK) {
+        ESP_LOGE(TAG, "Could not update string setting in namespace %s: %s", ns_.c_str(),
+                 esp_err_to_name(result));
     }
 }
+
+esp_err_t Settings::SetStringChecked(const std::string& key, const std::string& value) {
+    if (open_error_ != ESP_OK || nvs_handle_ == 0) {
+        return open_error_ == ESP_OK ? ESP_ERR_INVALID_STATE : open_error_;
+    }
+    if (!read_write_) {
+        ESP_LOGW(TAG, "Namespace %s is not open for writing", ns_.c_str());
+        return ESP_ERR_INVALID_STATE;
+    }
+    const auto result = nvs_set_str(nvs_handle_, key.c_str(), value.c_str());
+    if (result == ESP_OK) {
+        dirty_ = true;
+    }
+    return result;
+}
+
+esp_err_t Settings::EraseKeyChecked(const std::string& key) {
+    if (open_error_ != ESP_OK || nvs_handle_ == 0) {
+        return open_error_ == ESP_OK ? ESP_ERR_INVALID_STATE : open_error_;
+    }
+    if (!read_write_) {
+        return ESP_ERR_INVALID_STATE;
+    }
+    const auto result = nvs_erase_key(nvs_handle_, key.c_str());
+    if (result == ESP_OK) {
+        dirty_ = true;
+        return ESP_OK;
+    }
+    return result == ESP_ERR_NVS_NOT_FOUND ? ESP_OK : result;
+}
+
+esp_err_t Settings::CommitChecked() {
+    if (open_error_ != ESP_OK || nvs_handle_ == 0) {
+        return open_error_ == ESP_OK ? ESP_ERR_INVALID_STATE : open_error_;
+    }
+    if (!read_write_) {
+        return ESP_ERR_INVALID_STATE;
+    }
+    if (!dirty_) {
+        return ESP_OK;
+    }
+    const auto result = nvs_commit(nvs_handle_);
+    if (result == ESP_OK) {
+        dirty_ = false;
+    }
+    return result;
+}
+
+void Settings::DiscardChanges() { dirty_ = false; }
 
 int32_t Settings::GetInt(const std::string& key, int32_t default_value) {
     if (nvs_handle_ == 0) {

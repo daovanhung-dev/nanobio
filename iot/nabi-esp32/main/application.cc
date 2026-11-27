@@ -23,6 +23,11 @@
 
 #define TAG "Application"
 
+namespace {
+constexpr int64_t kAutoListenNoSpeechTimeoutUs = 20 * 1000 * 1000;
+constexpr int64_t kAutoListenSilenceTimeoutUs = 1200 * 1000;
+}  // namespace
+
 Application::Application() : notify_player_(audio_service_) {
     event_group_ = xEventGroupCreate();
 
@@ -92,6 +97,8 @@ void Application::Initialize() {
         xEventGroupSetBits(event_group_, MAIN_EVENT_WAKE_WORD_DETECTED);
     };
     callbacks.on_vad_change = [this](bool speaking) {
+        vad_voice_active_.store(speaking);
+        xEventGroupSetBits(event_group_, speaking ? MAIN_EVENT_VAD_SPEECH : MAIN_EVENT_VAD_SILENCE);
         xEventGroupSetBits(event_group_, MAIN_EVENT_VAD_CHANGE);
     };
     callbacks.on_playback_drained = [this]() {
@@ -191,7 +198,8 @@ void Application::Run() {
         MAIN_EVENT_VAD_CHANGE | MAIN_EVENT_CLOCK_TICK | MAIN_EVENT_ERROR |
         MAIN_EVENT_NETWORK_CONNECTED | MAIN_EVENT_NETWORK_DISCONNECTED | MAIN_EVENT_TOGGLE_CHAT |
         MAIN_EVENT_START_LISTENING | MAIN_EVENT_STOP_LISTENING | MAIN_EVENT_ACTIVATION_DONE |
-        MAIN_EVENT_STATE_CHANGED | MAIN_EVENT_PLAYBACK_DRAINED | MAIN_EVENT_STARTUP_HINT_TIMEOUT;
+        MAIN_EVENT_STATE_CHANGED | MAIN_EVENT_PLAYBACK_DRAINED | MAIN_EVENT_STARTUP_HINT_TIMEOUT |
+        MAIN_EVENT_VAD_SPEECH | MAIN_EVENT_VAD_SILENCE;
 
     while (true) {
         auto bits = xEventGroupWaitBits(event_group_, ALL_EVENTS, pdTRUE, pdFALSE, portMAX_DELAY);
@@ -248,7 +256,24 @@ void Application::Run() {
 
         if (bits & MAIN_EVENT_SEND_AUDIO) {
             while (auto packet = audio_service_.PopPacketFromSendQueue()) {
-                if (protocol_ && !protocol_->SendAudio(std::move(packet))) {
+                if (protocol_) {
+                    const bool track_auto_listening =
+                        GetDeviceState() == kDeviceStateListening &&
+                        listening_mode_ == kListeningModeAutoStop &&
+                        auto_listening_started_at_us_ > 0;
+                    const auto packet_bytes = static_cast<uint32_t>(packet->payload.size());
+                    const bool sent = protocol_->SendAudio(std::move(packet));
+                    if (track_auto_listening) {
+                        if (sent) {
+                            auto_listening_uplink_packets_++;
+                            auto_listening_uplink_bytes_ += packet_bytes;
+                        } else {
+                            auto_listening_uplink_failures_++;
+                        }
+                    }
+                    if (sent) {
+                        continue;
+                    }
                     // Drop the remaining packets. Leaving them in the queue would
                     // stall the Opus codec task (it waits for queue space), which in
                     // turn deadlocks the whole audio input pipeline, as no new
@@ -271,6 +296,24 @@ void Application::Run() {
             }
         }
 
+        if (bits & MAIN_EVENT_VAD_SPEECH) {
+            if (GetDeviceState() == kDeviceStateListening &&
+                listening_mode_ == kListeningModeAutoStop) {
+                auto_listening_speech_seen_ = true;
+                auto_listening_silence_since_us_ = 0;
+                ESP_LOGI(TAG, "Auto listening detected speech");
+            }
+        }
+
+        if (bits & MAIN_EVENT_VAD_SILENCE) {
+            if (GetDeviceState() == kDeviceStateListening &&
+                listening_mode_ == kListeningModeAutoStop && auto_listening_speech_seen_ &&
+                !vad_voice_active_.load()) {
+                auto_listening_silence_since_us_ = esp_timer_get_time();
+                ESP_LOGI(TAG, "Auto listening detected silence");
+            }
+        }
+
         if (bits & MAIN_EVENT_SCHEDULE) {
             std::unique_lock<std::mutex> lock(mutex_);
             auto tasks = std::move(main_tasks_);
@@ -282,6 +325,27 @@ void Application::Run() {
 
         if (bits & MAIN_EVENT_CLOCK_TICK) {
             clock_ticks_++;
+            if (GetDeviceState() == kDeviceStateListening &&
+                listening_mode_ == kListeningModeAutoStop &&
+                !auto_listening_stop_requested_ && auto_listening_started_at_us_ > 0) {
+                const int64_t now_us = esp_timer_get_time();
+                const bool no_speech_timeout =
+                    !auto_listening_speech_seen_ &&
+                    now_us - auto_listening_started_at_us_ >= kAutoListenNoSpeechTimeoutUs;
+                const bool silence_timeout =
+                    auto_listening_speech_seen_ && auto_listening_silence_since_us_ > 0 &&
+                    !vad_voice_active_.load() &&
+                    now_us - auto_listening_silence_since_us_ >= kAutoListenSilenceTimeoutUs;
+                if (no_speech_timeout || silence_timeout) {
+                    auto_listening_stop_requested_ = true;
+                    if (no_speech_timeout) {
+                        ESP_LOGI(TAG, "Auto listening stopped after no speech was detected");
+                    } else {
+                        ESP_LOGI(TAG, "Auto listening stopped after speech ended");
+                    }
+                    StopListening();
+                }
+            }
             auto display = Board::GetInstance().GetDisplay();
             display->UpdateStatusBar();
 
@@ -385,8 +449,10 @@ void Application::HandleActivationDoneEvent() {
             }
             if (protocol_->OpenAudioChannel()) {
                 ESP_LOGI(TAG, "Nabi cloud WebSocket channel is ready");
+                NabiEspProvisioning::GetInstance().MarkLocalVoiceReady();
             } else {
                 ESP_LOGW(TAG, "Could not open Nabi cloud WebSocket channel");
+                NabiEspProvisioning::GetInstance().MarkLocalSetupFailed("voice_connection_failed");
             }
         });
     }
@@ -447,6 +513,7 @@ void Application::ActivationTask() {
 #if defined(CONFIG_NABI_ESP_CLOUD_ASSISTANT)
     ota_ = std::make_unique<Ota>();
     if (!NabiEspProvisioning::GetInstance().AuthenticateCloud()) {
+        NabiEspProvisioning::GetInstance().MarkLocalSetupFailed("server_auth_failed");
         last_error_message_ = "Không thể kết nối tài khoản Nabi với máy chủ. Hãy thử lại sau.";
         xEventGroupSetBits(event_group_, MAIN_EVENT_ERROR);
     }
@@ -648,7 +715,12 @@ void Application::InitializeProtocol() {
 
     protocol_->OnIncomingAudio([this](std::unique_ptr<AudioStreamPacket> packet) {
         if (GetDeviceState() == kDeviceStateSpeaking) {
+            if (server_audio_packets_.fetch_add(1) == 0) {
+                ESP_LOGI(TAG, "Received first server audio packet");
+            }
             audio_service_.PushPacketToDecodeQueue(std::move(packet));
+        } else {
+            ESP_LOGW(TAG, "Dropped server audio packet while device was not speaking");
         }
     });
 
@@ -757,11 +829,14 @@ void Application::InitializeProtocol() {
                 return;
             }
             if (strcmp(state->valuestring, "start") == 0) {
+                server_audio_packets_.store(0);
+                ESP_LOGI(TAG, "Server TTS started");
                 Schedule([this]() {
                     aborted_ = false;
                     SetDeviceState(kDeviceStateSpeaking);
                 });
             } else if (strcmp(state->valuestring, "stop") == 0) {
+                ESP_LOGI(TAG, "Server TTS finished");
                 Schedule([this]() {
                     if (GetDeviceState() == kDeviceStateSpeaking) {
                         if (listening_mode_ == kListeningModeManualStop) {
@@ -788,6 +863,7 @@ void Application::InitializeProtocol() {
                 }
             }
         } else if (strcmp(type->valuestring, "stt") == 0) {
+            ESP_LOGI(TAG, "Server STT result received");
             auto text = cJSON_GetObjectItem(root, "text");
             if (cJSON_IsString(text)) {
                 std::vector<TextGlyph> glyphs;
@@ -795,7 +871,7 @@ void Application::InitializeProtocol() {
                 if (!TextGlyphPayload::Parse(root, glyphs, bpp)) {
                     glyphs.clear();
                 }
-                ESP_LOGI(TAG, ">> %s", text->valuestring);
+                // The transcript is displayed locally; keep it out of serial logs.
                 Schedule([display, message = std::string(text->valuestring),
                           glyphs = std::move(glyphs), bpp]() {
                     display->AddTextGlyphs(glyphs, bpp);
@@ -826,6 +902,7 @@ void Application::InitializeProtocol() {
                 }
             }
         } else if (strcmp(type->valuestring, "alert") == 0) {
+            ESP_LOGW(TAG, "Server voice alert received");
             auto status = cJSON_GetObjectItem(root, "status");
             auto message = cJSON_GetObjectItem(root, "message");
             auto emotion = cJSON_GetObjectItem(root, "emotion");
@@ -968,16 +1045,23 @@ void Application::ContinueOpenAudioChannel(ListeningMode mode) {
         // A WebSocket can expire or fail while Wi-Fi remains connected. Rotate
         // the device credential before opening a new cloud session.
         if (!NabiEspProvisioning::GetInstance().AuthenticateCloud()) {
+            NabiEspProvisioning::GetInstance().MarkLocalSetupFailed("server_auth_failed");
             SetDeviceState(kDeviceStateIdle);
             return;
         }
 #endif
         if (!protocol_->OpenAudioChannel()) {
+#ifdef CONFIG_NABI_ESP_CLOUD_ASSISTANT
+            NabiEspProvisioning::GetInstance().MarkLocalSetupFailed("voice_connection_failed");
+#endif
             // Return to idle so the device is not stuck in the connecting
             // state (not every failure path reports a network error)
             SetDeviceState(kDeviceStateIdle);
             return;
         }
+#ifdef CONFIG_NABI_ESP_CLOUD_ASSISTANT
+        NabiEspProvisioning::GetInstance().MarkLocalVoiceReady();
+#endif
     }
 
     SetListeningMode(mode);
@@ -1030,8 +1114,22 @@ void Application::HandleStopListeningEvent() {
         return;
     } else if (state == kDeviceStateListening) {
         if (protocol_) {
-            protocol_->SendStopListening();
+            const bool channel_open = protocol_->IsAudioChannelOpened();
+            const bool stop_sent = protocol_->SendStopListening();
+            if (listening_mode_ == kListeningModeAutoStop) {
+                ESP_LOGI(TAG,
+                         "Auto listening uplink: packets=%lu bytes=%lu failures=%lu "
+                         "channel_open=%d stop_sent=%d",
+                         static_cast<unsigned long>(auto_listening_uplink_packets_),
+                         static_cast<unsigned long>(auto_listening_uplink_bytes_),
+                         static_cast<unsigned long>(auto_listening_uplink_failures_), channel_open,
+                         stop_sent);
+            }
         }
+        auto_listening_speech_seen_ = false;
+        auto_listening_stop_requested_ = false;
+        auto_listening_started_at_us_ = 0;
+        auto_listening_silence_since_us_ = 0;
         SetDeviceState(kDeviceStateIdle);
     }
 }
@@ -1293,6 +1391,18 @@ void Application::StartListeningAudio() {
         return;
     }
 
+    auto_listening_speech_seen_ = false;
+    auto_listening_stop_requested_ = false;
+    auto_listening_silence_since_us_ = 0;
+    auto_listening_uplink_packets_ = 0;
+    auto_listening_uplink_bytes_ = 0;
+    auto_listening_uplink_failures_ = 0;
+    auto_listening_started_at_us_ = listening_mode_ == kListeningModeAutoStop
+                                        ? esp_timer_get_time()
+                                        : 0;
+    vad_voice_active_.store(false);
+    xEventGroupClearBits(event_group_, MAIN_EVENT_VAD_SPEECH | MAIN_EVENT_VAD_SILENCE);
+
     // Send the start listening command
     protocol_->SendStartListening(listening_mode_);
     audio_service_.EnableVoiceProcessing(true);
@@ -1400,6 +1510,10 @@ void Application::AbortSpeaking(AbortReason reason) {
 
 void Application::SetListeningMode(ListeningMode mode) {
     listening_mode_ = mode;
+    auto_listening_speech_seen_ = false;
+    auto_listening_stop_requested_ = false;
+    auto_listening_started_at_us_ = 0;
+    auto_listening_silence_since_us_ = 0;
     SetDeviceState(kDeviceStateListening);
 }
 

@@ -50,14 +50,14 @@ WifiStation::~WifiStation() {
     }
 }
 
-void WifiStation::AddAuth(const std::string &&ssid, const std::string &&password) {
+void WifiStation::AddAuth(const std::string&& ssid, const std::string&& password) {
     auto& ssid_manager = SsidManager::GetInstance();
     ssid_manager.AddSsid(ssid, password);
 }
 
-void WifiStation::Stop() {
+void WifiStation::Stop(bool keep_config_ap) {
     ESP_LOGI(TAG, "Stopping WiFi station");
-    
+
     // Unregister event handlers FIRST to prevent scan done from triggering connect
     if (instance_any_id_ != nullptr) {
         esp_event_handler_instance_unregister(WIFI_EVENT, ESP_EVENT_ANY_ID, instance_any_id_);
@@ -78,19 +78,24 @@ void WifiStation::Stop() {
     // Now safe to stop scan, disconnect and stop WiFi (no event callbacks will fire)
     esp_wifi_scan_stop();
     esp_wifi_disconnect();
-    esp_wifi_stop();
+    if (keep_config_ap) {
+        ESP_ERROR_CHECK(esp_wifi_set_mode(WIFI_MODE_AP));
+    } else {
+        esp_wifi_stop();
+    }
 
     if (station_netif_ != nullptr) {
         esp_netif_destroy_default_wifi(station_netif_);
         station_netif_ = nullptr;
     }
-    
+
     // Reset was_connected_ flag to prevent stale state from affecting subsequent sessions
     was_connected_ = false;
+    station_started_with_config_ap_.store(false);
 
     // Clear connected bit
     xEventGroupClearBits(event_group_, WIFI_EVENT_CONNECTED);
-    
+
     // Set stopped event AFTER cleanup is complete to unblock WaitForConnected
     // This ensures no race condition with subsequent WiFi operations
     xEventGroupSetBits(event_group_, WIFI_EVENT_STOPPED);
@@ -112,16 +117,17 @@ void WifiStation::OnDisconnected(std::function<void(int reason)> on_disconnected
     on_disconnected_ = on_disconnected;
 }
 
-void WifiStation::Start() {
+void WifiStation::Start(bool keep_config_ap) {
     // Note: esp_netif_init() and esp_wifi_init() should be called once before calling this method
     // WiFi driver is initialized by WifiManager::Initialize() and kept alive
-    
+
     // Clear stopped event bit so WaitForConnected works properly
     // Clear scan done bit so Stop() can wait for scan to complete
     xEventGroupClearBits(event_group_, WIFI_EVENT_STOPPED | WIFI_EVENT_SCAN_DONE_BIT);
     use_saved_channels_scan_ = true;
     last_scan_used_saved_channels_ = false;
-    
+    station_started_with_config_ap_.store(keep_config_ap);
+
     // Create the default WiFi station interface
     station_netif_ = esp_netif_create_default_wifi_sta();
     if (!hostname_.empty()) {
@@ -133,18 +139,14 @@ void WifiStation::Start() {
         }
     }
 
-    ESP_ERROR_CHECK(esp_event_handler_instance_register(WIFI_EVENT,
-                                                        ESP_EVENT_ANY_ID,
-                                                        &WifiStation::WifiEventHandler,
-                                                        this,
-                                                        &instance_any_id_));
-    ESP_ERROR_CHECK(esp_event_handler_instance_register(IP_EVENT,
-                                                        IP_EVENT_STA_GOT_IP,
-                                                        &WifiStation::IpEventHandler,
-                                                        this,
-                                                        &instance_got_ip_));
-    ESP_ERROR_CHECK(esp_wifi_set_mode(WIFI_MODE_STA));
-    ESP_ERROR_CHECK(esp_wifi_start());
+    ESP_ERROR_CHECK(esp_event_handler_instance_register(
+        WIFI_EVENT, ESP_EVENT_ANY_ID, &WifiStation::WifiEventHandler, this, &instance_any_id_));
+    ESP_ERROR_CHECK(esp_event_handler_instance_register(
+        IP_EVENT, IP_EVENT_STA_GOT_IP, &WifiStation::IpEventHandler, this, &instance_got_ip_));
+    ESP_ERROR_CHECK(esp_wifi_set_mode(keep_config_ap ? WIFI_MODE_APSTA : WIFI_MODE_STA));
+    if (!keep_config_ap) {
+        ESP_ERROR_CHECK(esp_wifi_start());
+    }
 
     if (max_tx_power_ != 0) {
         ESP_ERROR_CHECK(esp_wifi_set_max_tx_power(max_tx_power_));
@@ -157,20 +159,24 @@ void WifiStation::Start() {
     // (components/esp_timer/src/esp_timer.c) excludes timers with this flag
     // from light-sleep wakeup sources.
     esp_timer_create_args_t timer_args = {
-        .callback = [](void* arg) {
-            static_cast<WifiStation*>(arg)->StartScan();
-        },
+        .callback = [](void* arg) { static_cast<WifiStation*>(arg)->StartScan(); },
         .arg = this,
         .dispatch_method = ESP_TIMER_TASK,
         .name = "WiFiScanTimer",
-        .skip_unhandled_events = false
-    };
+        .skip_unhandled_events = false};
     ESP_ERROR_CHECK(esp_timer_create(&timer_args, &timer_handle_));
+    if (keep_config_ap) {
+        // The AP has already started the shared Wi-Fi driver. Its initial scan
+        // may still be running, so stop it before the station starts its own
+        // scan while preserving the AP interface.
+        esp_wifi_scan_stop();
+        StartScan();
+    }
 }
 
 bool WifiStation::WaitForConnected(int timeout_ms) {
     // Wait for either connected or stopped event
-    auto bits = xEventGroupWaitBits(event_group_, WIFI_EVENT_CONNECTED | WIFI_EVENT_STOPPED, 
+    auto bits = xEventGroupWaitBits(event_group_, WIFI_EVENT_CONNECTED | WIFI_EVENT_STOPPED,
                                     pdFALSE, pdFALSE, timeout_ms / portTICK_PERIOD_MS);
     // Return true only if connected (not if stopped)
     return (bits & WIFI_EVENT_CONNECTED) != 0;
@@ -230,30 +236,25 @@ void WifiStation::HandleScanResult() {
     wifi_ap_record_t *ap_records = (wifi_ap_record_t *)malloc(ap_num * sizeof(wifi_ap_record_t));
     esp_wifi_scan_get_ap_records(&ap_num, ap_records);
     // sort by rssi descending
-    std::sort(ap_records, ap_records + ap_num, [](const wifi_ap_record_t& a, const wifi_ap_record_t& b) {
-        return a.rssi > b.rssi;
-    });
+    std::sort(ap_records, ap_records + ap_num,
+              [](const wifi_ap_record_t& a, const wifi_ap_record_t& b) { return a.rssi > b.rssi; });
 
     auto& ssid_manager = SsidManager::GetInstance();
     auto ssid_list = ssid_manager.GetSsidList();
     for (int i = 0; i < ap_num; i++) {
         auto ap_record = ap_records[i];
-        auto it = std::find_if(ssid_list.begin(), ssid_list.end(), [ap_record](const SsidItem& item) {
-            return strcmp((char *)ap_record.ssid, item.ssid.c_str()) == 0;
-        });
+        auto it =
+            std::find_if(ssid_list.begin(), ssid_list.end(), [ap_record](const SsidItem& item) {
+                return strcmp((char*)ap_record.ssid, item.ssid.c_str()) == 0;
+            });
         if (it != ssid_list.end()) {
-            ESP_LOGI(TAG, "Found AP: %s, BSSID: %02x:%02x:%02x:%02x:%02x:%02x, RSSI: %d, Channel: %d, Authmode: %d",
-                (char *)ap_record.ssid, 
-                ap_record.bssid[0], ap_record.bssid[1], ap_record.bssid[2],
-                ap_record.bssid[3], ap_record.bssid[4], ap_record.bssid[5],
-                ap_record.rssi, ap_record.primary, ap_record.authmode);
-            WifiApRecord record = {
-                .ssid = it->ssid,
-                .password = it->password,
-                .channel = ap_record.primary,
-                .authmode = ap_record.authmode,
-                .bssid = {0}
-            };
+            ESP_LOGI(TAG, "Found a saved Wi-Fi network, RSSI: %d, Channel: %d, Authmode: %d",
+                     ap_record.rssi, ap_record.primary, ap_record.authmode);
+            WifiApRecord record = {.ssid = it->ssid,
+                                   .password = it->password,
+                                   .channel = ap_record.primary,
+                                   .authmode = ap_record.authmode,
+                                   .bssid = {0}};
             memcpy(record.bssid, ap_record.bssid, 6);
             connect_queue_.push_back(record);
         }
@@ -408,6 +409,11 @@ void WifiStation::UpdateScanInterval() {
 void WifiStation::WifiEventHandler(void* arg, esp_event_base_t event_base, int32_t event_id, void* event_data) {
     auto* this_ = static_cast<WifiStation*>(arg);
     if (event_id == WIFI_EVENT_STA_START) {
+        // With AP+STA, Start() already starts the scan. Dispatching the callback
+        // here as well can duplicate that scan when the driver reports STA_START.
+        if (this_->station_started_with_config_ap_.load()) {
+            return;
+        }
         this_->StartScan();
         if (this_->on_scan_begin_) {
             this_->on_scan_begin_();
@@ -421,16 +427,18 @@ void WifiStation::WifiEventHandler(void* arg, esp_event_base_t event_base, int32
         // Notify disconnected callback only once when transitioning from connected to disconnected
         bool was_connected = this_->was_connected_;
         this_->was_connected_ = false;
-        wifi_event_sta_disconnected_t* event = static_cast<wifi_event_sta_disconnected_t*>(event_data);
+        wifi_event_sta_disconnected_t* event =
+            static_cast<wifi_event_sta_disconnected_t*>(event_data);
         ESP_LOGI(TAG, "WiFi disconnected, reason: %d", event->reason);
         if (was_connected && this_->on_disconnected_) {
             this_->on_disconnected_(event->reason);
         }
-        
+
         if (this_->reconnect_count_ < MAX_RECONNECT_COUNT) {
             esp_wifi_connect();
             this_->reconnect_count_++;
-            ESP_LOGI(TAG, "Reconnecting %s (attempt %d / %d)", this_->ssid_.c_str(), this_->reconnect_count_, MAX_RECONNECT_COUNT);
+            ESP_LOGI(TAG, "Reconnecting to Wi-Fi (attempt %d / %d)", this_->reconnect_count_,
+                     MAX_RECONNECT_COUNT);
             return;
         }
 
@@ -438,8 +446,8 @@ void WifiStation::WifiEventHandler(void* arg, esp_event_base_t event_base, int32
             this_->StartConnect();
             return;
         }
-        
-        ESP_LOGI(TAG, "No more AP to connect, next scan in %d seconds", 
+
+        ESP_LOGI(TAG, "No more AP to connect, next scan in %d seconds",
                  this_->scan_current_interval_microseconds_ / 1000 / 1000);
         esp_timer_start_once(this_->timer_handle_, this_->scan_current_interval_microseconds_);
         this_->UpdateScanInterval();

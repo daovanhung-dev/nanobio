@@ -81,8 +81,8 @@ public:
 
     // ==================== Station Mode ====================
     
-    void StartStation();   // Non-blocking, auto-stops config AP if active
-    void StopStation();    // Non-blocking
+    void StartStation(bool keep_config_ap = false);   // Non-blocking
+    void StopStation(bool keep_config_ap = false);    // Non-blocking
     
     bool IsConnected() const;
     std::string GetSsid() const;
@@ -97,6 +97,7 @@ public:
                        std::function<void(httpd_handle_t)> on_web_server_started = {});
     // Non-blocking, auto-stops station if active
     void StopConfigAp();   // Non-blocking
+    void StopConfigApPreservingStation();
     
     bool IsConfigMode() const;
     std::string GetApSsid() const;

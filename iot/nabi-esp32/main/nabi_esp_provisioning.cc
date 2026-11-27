@@ -18,6 +18,7 @@
 #include <freertos/task.h>
 #include <http.h>
 #include <network_interface.h>
+#include <nvs.h>
 #include <protocomm_ble.h>
 #include <protocomm_security.h>
 #include <protocomm_security2.h>
@@ -39,9 +40,17 @@ static constexpr uint8_t MAX_PAIRING_FAILURES = 5;
 static constexpr uint16_t SEC2_SALT_LENGTH = 16;
 
 namespace {
+constexpr char kAccountPasswordNvsKey[] = "account_pw";
+constexpr char kProvisionPendingNvsKey[] = "prov_pending";
+static_assert(sizeof(kAccountPasswordNvsKey) <= NVS_KEY_NAME_MAX_SIZE,
+              "NVS account password key exceeds the ESP-IDF key limit");
+static_assert(sizeof(kProvisionPendingNvsKey) <= NVS_KEY_NAME_MAX_SIZE,
+              "NVS provision pending key exceeds the ESP-IDF key limit");
+
 struct PendingWifiConfig {
     std::string ssid;
     std::string password;
+    bool keep_ap_for_status = false;
 };
 
 bool PairingTokenIsValid(const char* token) {
@@ -102,8 +111,7 @@ bool IsTokenValue(const char* value, size_t minimum, size_t maximum) {
 }
 
 bool IsDeviceIdValue(const std::string& value) {
-    return value.size() == 32 &&
-           std::all_of(value.begin(), value.end(), [](unsigned char byte) {
+    return value.size() == 32 && std::all_of(value.begin(), value.end(), [](unsigned char byte) {
                return (byte >= 'a' && byte <= 'f') || (byte >= '0' && byte <= '9');
            });
 }
@@ -120,10 +128,36 @@ bool IsValidAccountCredential(const char* type, const char* identifier, const ch
     }
     const auto identifier_len = strnlen(identifier, 321);
     const auto password_len = strnlen(password, 129);
-    const bool valid_type = strcmp(type, "phone") == 0 || strcmp(type, "email") == 0 ||
-                            strcmp(type, "username") == 0;
+    const bool valid_type =
+        strcmp(type, "phone") == 0 || strcmp(type, "email") == 0 || strcmp(type, "username") == 0;
     return valid_type && identifier_len >= 3 && identifier_len <= 320 && password_len >= 1 &&
            password_len <= 128;
+}
+
+esp_err_t SendLocalError(httpd_req_t* request, const char* http_status, const char* error_code) {
+    cJSON* root = cJSON_CreateObject();
+    cJSON* error = cJSON_CreateObject();
+    if (root == nullptr || error == nullptr) {
+        cJSON_Delete(root);
+        cJSON_Delete(error);
+        return httpd_resp_send_err(request, HTTPD_500_INTERNAL_SERVER_ERROR,
+                                   "Nabi setup unavailable");
+    }
+    cJSON_AddBoolToObject(root, "success", false);
+    cJSON_AddStringToObject(error, "code", error_code);
+    cJSON_AddItemToObject(root, "error", error);
+    char* encoded = cJSON_PrintUnformatted(root);
+    cJSON_Delete(root);
+    if (encoded == nullptr) {
+        return httpd_resp_send_err(request, HTTPD_500_INTERNAL_SERVER_ERROR,
+                                   "Nabi setup unavailable");
+    }
+    httpd_resp_set_status(request, http_status);
+    httpd_resp_set_type(request, "application/json");
+    httpd_resp_set_hdr(request, "Connection", "close");
+    const auto result = httpd_resp_send(request, encoded, HTTPD_RESP_USE_STRLEN);
+    cJSON_free(encoded);
+    return result;
 }
 
 }  // namespace
@@ -254,6 +288,9 @@ std::string NabiEspProvisioning::GetCloudWebsocketUrl() const {
 
 bool NabiEspProvisioning::AuthenticateCloud() {
 #ifdef CONFIG_NABI_ESP_CLOUD_ASSISTANT
+    if (IsLocalSetupInProgress()) {
+        SetLocalSetupState(LocalSetupState::kAuthenticatingServer);
+    }
     static bool sntp_initialized = false;
     if (!sntp_initialized) {
         const esp_sntp_config_t config = ESP_NETIF_SNTP_DEFAULT_CONFIG("pool.ntp.org");
@@ -279,8 +316,8 @@ bool NabiEspProvisioning::AuthenticateCloud() {
     const auto refresh_token = settings.GetString("refresh_token");
     const auto identifier_type = settings.GetString("identifier_type");
     const auto identifier = settings.GetString("identifier");
-    const auto account_password = settings.GetString("account_password");
-    const auto provision_pending = settings.GetString("provision_pending") == "1";
+    const auto account_password = settings.GetString(kAccountPasswordNvsKey);
+    const auto provision_pending = settings.GetString(kProvisionPendingNvsKey) == "1";
     if (device_id.size() != 32 ||
         !std::all_of(device_id.begin(), device_id.end(),
                      [](unsigned char value) {
@@ -375,12 +412,28 @@ bool NabiEspProvisioning::AuthenticateCloud() {
     cJSON_Delete(root);
 
     Settings writable_settings("nabi_cloud", true);
-    writable_settings.SetString("refresh_token", next_refresh);
-    writable_settings.SetString("provision_pending", "0");
-    if (!pairing_token.empty()) {
-        writable_settings.EraseKey("pairing_token");
+    auto save_result = writable_settings.SetStringChecked("refresh_token", next_refresh);
+    if (save_result == ESP_OK) {
+        save_result = writable_settings.SetStringChecked(kProvisionPendingNvsKey, "0");
     }
-    ESP_LOGI(TAG, "Nabi cloud device credentials are ready (%s)", device_id.c_str());
+    if (!pairing_token.empty()) {
+        if (save_result == ESP_OK) {
+            save_result = writable_settings.EraseKeyChecked("pairing_token");
+        }
+    }
+    if (save_result == ESP_OK) {
+        save_result = writable_settings.CommitChecked();
+    }
+    if (save_result != ESP_OK) {
+        writable_settings.DiscardChanges();
+        cloud_access_token_.clear();
+        cloud_websocket_url_.clear();
+        cloud_device_id_.clear();
+        ESP_LOGW(TAG, "Could not persist rotated cloud credentials: %s",
+                 esp_err_to_name(save_result));
+        return false;
+    }
+    ESP_LOGI(TAG, "Nabi cloud device credentials are ready");
     return true;
 #else
     return false;
@@ -484,11 +537,11 @@ void NabiEspProvisioning::Start() {
     }
     const auto identifier_type = settings.GetString("identifier_type");
     const auto identifier = settings.GetString("identifier");
-    const auto account_password = settings.GetString("account_password");
+    const auto account_password = settings.GetString(kAccountPasswordNvsKey);
     paired_ = !settings.GetString("pairing_token").empty() ||
               !settings.GetString("refresh_token").empty() ||
               IsValidAccountCredential(identifier_type.c_str(), identifier.c_str(),
-                                        account_password.c_str());
+                                       account_password.c_str());
     started_ = true;
     ESP_LOGI(TAG, "Nabi cloud setup is ready for local Wi-Fi provisioning");
 #elif defined(CONFIG_NABI_ESP_ASSISTANT)
@@ -593,31 +646,60 @@ esp_err_t NabiEspProvisioning::HandleLocalStatus(httpd_req_t* request) {
 #ifdef CONFIG_NABI_ESP_CLOUD_ASSISTANT
     auto* self = static_cast<NabiEspProvisioning*>(request->user_ctx);
     if (self == nullptr) {
-        return httpd_resp_send_err(request, HTTPD_500_INTERNAL_SERVER_ERROR, "Nabi setup unavailable");
+        return SendLocalError(request, "500 Internal Server Error", "nabi_setup_unavailable");
     }
     Settings settings("nabi_cloud", false);
     const auto device_id = settings.GetString("device_id");
     if (!IsDeviceIdValue(device_id)) {
-        httpd_resp_set_status(request, "503 Service Unavailable");
-        return httpd_resp_send(request, "Nabi setup unavailable", HTTPD_RESP_USE_STRLEN);
+        return SendLocalError(request, "503 Service Unavailable", "nabi_setup_unavailable");
     }
     cJSON* root = cJSON_CreateObject();
     cJSON* data = cJSON_CreateObject();
     if (root == nullptr || data == nullptr) {
         cJSON_Delete(root);
         cJSON_Delete(data);
-        return httpd_resp_send_err(request, HTTPD_500_INTERNAL_SERVER_ERROR, "Nabi setup unavailable");
+        return httpd_resp_send_err(request, HTTPD_500_INTERNAL_SERVER_ERROR,
+                                   "Nabi setup unavailable");
     }
     cJSON_AddBoolToObject(root, "success", true);
     cJSON_AddNumberToObject(data, "contract_version", NABI_CLOUD_CONTRACT_VERSION);
     cJSON_AddNumberToObject(data, "protocol_version", NABI_CLOUD_PROTOCOL_VERSION);
     cJSON_AddStringToObject(data, "device_id", device_id.c_str());
     cJSON_AddBoolToObject(data, "claimed", !settings.GetString("refresh_token").empty());
+    const auto setup_state = self->GetLocalSetupState();
+    const char* setup_state_name = "idle";
+    switch (setup_state) {
+        case LocalSetupState::kIdle:
+            setup_state_name = "idle";
+            break;
+        case LocalSetupState::kSaving:
+            setup_state_name = "saving";
+            break;
+        case LocalSetupState::kConnectingWifi:
+            setup_state_name = "connecting_wifi";
+            break;
+        case LocalSetupState::kAuthenticatingServer:
+            setup_state_name = "authenticating_server";
+            break;
+        case LocalSetupState::kVoiceReady:
+            setup_state_name = "voice_ready";
+            break;
+        case LocalSetupState::kFailed:
+            setup_state_name = "failed";
+            break;
+    }
+    cJSON_AddStringToObject(data, "setup_state", setup_state_name);
+    if (setup_state == LocalSetupState::kFailed) {
+        std::lock_guard<std::mutex> lock(self->local_setup_mutex_);
+        if (!self->local_setup_error_code_.empty()) {
+            cJSON_AddStringToObject(data, "error_code", self->local_setup_error_code_.c_str());
+        }
+    }
     cJSON_AddItemToObject(root, "data", data);
     char* encoded = cJSON_PrintUnformatted(root);
     cJSON_Delete(root);
     if (encoded == nullptr) {
-        return httpd_resp_send_err(request, HTTPD_500_INTERNAL_SERVER_ERROR, "Nabi setup unavailable");
+        return SendLocalError(request, "500 Internal Server Error", "nabi_setup_unavailable");
     }
     httpd_resp_set_type(request, "application/json");
     httpd_resp_set_hdr(request, "Connection", "close");
@@ -633,7 +715,7 @@ esp_err_t NabiEspProvisioning::HandleLocalProvision(httpd_req_t* request) {
 #ifdef CONFIG_NABI_ESP_CLOUD_ASSISTANT
     auto* self = static_cast<NabiEspProvisioning*>(request->user_ctx);
     if (self == nullptr || request->content_len == 0 || request->content_len > 4096) {
-        return httpd_resp_send_err(request, HTTPD_400_BAD_REQUEST, "Invalid setup request");
+        return SendLocalError(request, "400 Bad Request", "setup_request_invalid");
     }
     std::string body(request->content_len, '\0');
     size_t received_total = 0;
@@ -641,13 +723,13 @@ esp_err_t NabiEspProvisioning::HandleLocalProvision(httpd_req_t* request) {
         const int received = httpd_req_recv(request, body.data() + received_total,
                                             request->content_len - received_total);
         if (received <= 0) {
-            return httpd_resp_send_err(request, HTTPD_400_BAD_REQUEST, "Invalid setup request");
+            return SendLocalError(request, "400 Bad Request", "setup_request_invalid");
         }
         received_total += static_cast<size_t>(received);
     }
     cJSON* root = cJSON_ParseWithLength(body.data(), body.size());
     if (root == nullptr) {
-        return httpd_resp_send_err(request, HTTPD_400_BAD_REQUEST, "Invalid setup request");
+        return SendLocalError(request, "400 Bad Request", "setup_request_invalid");
     }
     cJSON* contract = cJSON_GetObjectItemCaseSensitive(root, "contract_version");
     cJSON* protocol = cJSON_GetObjectItemCaseSensitive(root, "protocol_version");
@@ -661,21 +743,19 @@ esp_err_t NabiEspProvisioning::HandleLocalProvision(httpd_req_t* request) {
         ssid == nullptr || wifi_password == nullptr || !IsValidWifiConfig(ssid, wifi_password) ||
         !IsValidAccountCredential(identifier_type, identifier, account_password)) {
         cJSON_Delete(root);
-        return httpd_resp_send_err(request, HTTPD_400_BAD_REQUEST, "Invalid setup request");
+        return SendLocalError(request, "400 Bad Request", "setup_request_invalid");
     }
 
     Settings cloud_settings("nabi_cloud", false);
     auto device_id = cloud_settings.GetString("device_id");
     if (!IsDeviceIdValue(device_id)) {
         cJSON_Delete(root);
-        httpd_resp_set_status(request, "503 Service Unavailable");
-        return httpd_resp_send(request, "Nabi setup unavailable", HTTPD_RESP_USE_STRLEN);
+        return SendLocalError(request, "503 Service Unavailable", "nabi_setup_unavailable");
     }
     bool expected_unused = false;
     if (!self->config_session_consumed_.compare_exchange_strong(expected_unused, true)) {
         cJSON_Delete(root);
-        httpd_resp_set_status(request, "409 Conflict");
-        return httpd_resp_send(request, "Setup code already used", HTTPD_RESP_USE_STRLEN);
+        return SendLocalError(request, "409 Conflict", "setup_already_submitted");
     }
 
     const std::string ssid_value(ssid);
@@ -685,12 +765,15 @@ esp_err_t NabiEspProvisioning::HandleLocalProvision(httpd_req_t* request) {
     const std::string account_password_value(account_password);
     cJSON_Delete(root);
 
+    self->SetLocalSetupState(LocalSetupState::kSaving);
+
     cJSON* response = cJSON_CreateObject();
     cJSON* data = cJSON_CreateObject();
     if (response == nullptr || data == nullptr) {
         cJSON_Delete(response);
         cJSON_Delete(data);
-        return httpd_resp_send_err(request, HTTPD_500_INTERNAL_SERVER_ERROR, "Could not save Nabi setup");
+        self->MarkLocalSetupFailed("setup_memory_unavailable");
+        return SendLocalError(request, "503 Service Unavailable", "setup_memory_unavailable");
     }
     cJSON_AddBoolToObject(response, "success", true);
     cJSON_AddStringToObject(data, "status", "accepted");
@@ -700,47 +783,61 @@ esp_err_t NabiEspProvisioning::HandleLocalProvision(httpd_req_t* request) {
     cJSON_Delete(response);
     if (encoded == nullptr) {
         self->config_session_consumed_.store(false);
-        return httpd_resp_send_err(request, HTTPD_500_INTERNAL_SERVER_ERROR, "Could not save Nabi setup");
+        self->MarkLocalSetupFailed("setup_memory_unavailable");
+        return SendLocalError(request, "503 Service Unavailable", "setup_memory_unavailable");
     }
 
     Settings writable_cloud_settings("nabi_cloud", true);
-    const auto previous_identifier_type = writable_cloud_settings.GetString("identifier_type");
-    const auto previous_identifier = writable_cloud_settings.GetString("identifier");
-    const auto previous_account_password = writable_cloud_settings.GetString("account_password");
-    const auto previous_refresh_token = writable_cloud_settings.GetString("refresh_token");
-    const auto previous_setup_pending = writable_cloud_settings.GetString("provision_pending");
-    const bool was_paired = self->paired_.load();
-    writable_cloud_settings.SetString("identifier_type", identifier_type_value);
-    writable_cloud_settings.SetString("identifier", identifier_value);
-    writable_cloud_settings.SetString("account_password", account_password_value);
-    writable_cloud_settings.SetString("provision_pending", "1");
-    writable_cloud_settings.EraseKey("pairing_token");
-    writable_cloud_settings.EraseKey("refresh_token");
-    self->paired_ = true;
+    auto save_result =
+        writable_cloud_settings.SetStringChecked("identifier_type", identifier_type_value);
+    if (save_result == ESP_OK) {
+        save_result = writable_cloud_settings.SetStringChecked("identifier", identifier_value);
+    }
+    if (save_result == ESP_OK) {
+        save_result = writable_cloud_settings.SetStringChecked(kAccountPasswordNvsKey,
+                                                               account_password_value);
+    }
+    if (save_result == ESP_OK) {
+        save_result = writable_cloud_settings.SetStringChecked(kProvisionPendingNvsKey, "1");
+    }
+    if (save_result == ESP_OK) {
+        save_result = writable_cloud_settings.EraseKeyChecked("pairing_token");
+    }
+    if (save_result == ESP_OK) {
+        save_result = writable_cloud_settings.EraseKeyChecked("refresh_token");
+    }
+    if (save_result == ESP_OK) {
+        save_result = writable_cloud_settings.CommitChecked();
+    }
+    if (save_result != ESP_OK) {
+        writable_cloud_settings.DiscardChanges();
+        ESP_LOGW(TAG, "Could not save Nabi account settings: %s", esp_err_to_name(save_result));
+        self->MarkLocalSetupFailed("nvs_write_failed");
+        cJSON_free(encoded);
+        return SendLocalError(request, "503 Service Unavailable", "nvs_write_failed");
+    }
 
-    auto* pending = new (std::nothrow) PendingWifiConfig{ssid_value, wifi_password_value};
+    const auto wifi_result =
+        SsidManager::GetInstance().ReplaceWithSingleSsid(ssid_value, wifi_password_value);
+    if (wifi_result != ESP_OK) {
+        self->MarkLocalSetupFailed("wifi_save_failed");
+        cJSON_free(encoded);
+        return SendLocalError(request, "503 Service Unavailable", "wifi_save_failed");
+    }
+
+    self->paired_ = true;
+    self->cloud_device_id_ = device_id;
+    self->cloud_access_token_.clear();
+    self->cloud_websocket_url_.clear();
+    auto* pending = new (std::nothrow) PendingWifiConfig{ssid_value, wifi_password_value, true};
     if (pending == nullptr ||
         xTaskCreate(StartWifiTask, "nabi_wifi", 4096, pending, 5, nullptr) != pdPASS) {
         delete pending;
-        auto restore_string = [&writable_cloud_settings](const char* key,
-                                                         const std::string& value) {
-            if (value.empty()) {
-                writable_cloud_settings.EraseKey(key);
-            } else {
-                writable_cloud_settings.SetString(key, value);
-            }
-        };
-        restore_string("identifier_type", previous_identifier_type);
-        restore_string("identifier", previous_identifier);
-        restore_string("account_password", previous_account_password);
-        restore_string("refresh_token", previous_refresh_token);
-        restore_string("provision_pending", previous_setup_pending);
-        self->paired_ = was_paired;
-        self->config_session_consumed_.store(false);
+        self->MarkLocalSetupFailed("setup_task_unavailable");
         cJSON_free(encoded);
-        return httpd_resp_send_err(request, HTTPD_500_INTERNAL_SERVER_ERROR,
-                                   "Could not save Nabi setup");
+        return SendLocalError(request, "503 Service Unavailable", "setup_task_unavailable");
     }
+    self->SetLocalSetupState(LocalSetupState::kConnectingWifi);
 
     httpd_resp_set_type(request, "application/json");
     httpd_resp_set_hdr(request, "Connection", "close");
@@ -878,18 +975,110 @@ void NabiEspProvisioning::StartWifiTask(void* context) {
     auto* config = static_cast<PendingWifiConfig*>(context);
     vTaskDelay(pdMS_TO_TICKS(1000));
     auto& manager = WifiManager::GetInstance();
-    auto& ssids = SsidManager::GetInstance();
-    ssids.Clear();
-    ssids.AddSsid(config->ssid, config->password);
-    if (manager.IsConfigMode()) {
-        manager.StopConfigAp();
+    auto& provisioning = NabiEspProvisioning::GetInstance();
+    if (config->keep_ap_for_status && manager.IsConfigMode()) {
+        manager.StartStation(true);
+        constexpr int kWifiConnectTimeoutSeconds = 90;
+        bool connected = false;
+        for (int second = 0; second < kWifiConnectTimeoutSeconds; ++second) {
+            if (manager.IsConnected()) {
+                connected = true;
+                break;
+            }
+            vTaskDelay(pdMS_TO_TICKS(1000));
+        }
+        if (!connected && manager.IsConnected()) {
+            connected = true;
+        }
+        if (!connected) {
+            manager.StopStation(true);
+            provisioning.MarkLocalSetupFailed("wifi_connect_timeout");
+        } else {
+            constexpr int kServerSetupTimeoutSeconds = 120;
+            for (int second = 0; second < kServerSetupTimeoutSeconds; ++second) {
+                const auto state = provisioning.GetLocalSetupState();
+                if (state == LocalSetupState::kVoiceReady || state == LocalSetupState::kFailed) {
+                    break;
+                }
+                vTaskDelay(pdMS_TO_TICKS(1000));
+            }
+            if (provisioning.IsLocalSetupInProgress()) {
+                provisioning.MarkLocalSetupFailed("server_setup_timeout");
+            }
+        }
     } else {
-        manager.StopStation();
-        manager.StartStation();
+        if (config->keep_ap_for_status) {
+            provisioning.MarkLocalSetupFailed("setup_ap_unavailable");
+        } else {
+            auto& ssids = SsidManager::GetInstance();
+            ssids.ReplaceWithSingleSsid(config->ssid, config->password);
+            if (manager.IsConfigMode()) {
+                manager.StopConfigAp();
+            } else {
+                manager.StopStation();
+                manager.StartStation();
+            }
+        }
     }
     delete config;
 #else
     (void)context;
 #endif
+    vTaskDelete(nullptr);
+}
+
+bool NabiEspProvisioning::IsLocalSetupInProgress() const {
+    const auto state = GetLocalSetupState();
+    return state == LocalSetupState::kSaving || state == LocalSetupState::kConnectingWifi ||
+           state == LocalSetupState::kAuthenticatingServer;
+}
+
+void NabiEspProvisioning::SetLocalSetupState(LocalSetupState state, const char* error_code) {
+    std::lock_guard<std::mutex> lock(local_setup_mutex_);
+    if (state == LocalSetupState::kFailed) {
+        local_setup_error_code_ = error_code == nullptr ? "setup_failed" : error_code;
+    } else {
+        local_setup_error_code_.clear();
+    }
+    local_setup_state_.store(state);
+}
+
+NabiEspProvisioning::LocalSetupState NabiEspProvisioning::GetLocalSetupState() const {
+    return local_setup_state_.load();
+}
+
+void NabiEspProvisioning::MarkLocalSetupFailed(const char* error_code) {
+    if (!IsLocalSetupInProgress()) {
+        return;
+    }
+    SetLocalSetupState(LocalSetupState::kFailed, error_code);
+    config_session_consumed_.store(false);
+    ESP_LOGW(TAG, "Local Nabi setup failed (%s)",
+             error_code == nullptr ? "setup_failed" : error_code);
+}
+
+void NabiEspProvisioning::MarkLocalVoiceReady() {
+    if (!IsLocalSetupInProgress()) {
+        return;
+    }
+    SetLocalSetupState(LocalSetupState::kVoiceReady);
+    bool expected = false;
+    if (close_ap_task_started_.compare_exchange_strong(expected, true) &&
+        xTaskCreate(CloseConfigApAfterReadyTask, "nabi_ap_close", 3072, this, 3, nullptr) !=
+            pdPASS) {
+        close_ap_task_started_.store(false);
+        ESP_LOGW(TAG, "Could not schedule config AP shutdown");
+    }
+}
+
+void NabiEspProvisioning::CloseConfigApAfterReadyTask(void* context) {
+    auto* self = static_cast<NabiEspProvisioning*>(context);
+    vTaskDelay(pdMS_TO_TICKS(15000));
+    if (self != nullptr && self->GetLocalSetupState() == LocalSetupState::kVoiceReady) {
+        WifiManager::GetInstance().StopConfigApPreservingStation();
+    }
+    if (self != nullptr) {
+        self->close_ap_task_started_.store(false);
+    }
     vTaskDelete(nullptr);
 }

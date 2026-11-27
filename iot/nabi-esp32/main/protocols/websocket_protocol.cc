@@ -160,6 +160,7 @@ bool WebsocketProtocol::OpenAudioChannel() {
                 if (strcmp(type->valuestring, "hello") == 0) {
                     ParseServerHello(root);
                 } else {
+                    ESP_LOGI(TAG, "Received server message type: %s", type->valuestring);
                     if (on_incoming_json_ != nullptr) {
                         on_incoming_json_(root);
                     }

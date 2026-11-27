@@ -93,10 +93,10 @@ void Protocol::SendStartListening(ListeningMode mode) {
     SendText(message);
 }
 
-void Protocol::SendStopListening() {
+bool Protocol::SendStopListening() {
     std::string message =
         "{\"session_id\":\"" + session_id_ + "\",\"type\":\"listen\",\"state\":\"stop\"}";
-    SendText(message);
+    return SendText(message);
 }
 
 void Protocol::SendMcpMessage(const std::string& payload) {
