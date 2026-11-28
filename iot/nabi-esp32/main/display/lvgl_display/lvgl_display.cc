@@ -224,6 +224,7 @@ bool LvglDisplay::ShowWifiSetup(const WifiSetupView& view) {
     constexpr uint32_t kMuted = 0x53657E;
     constexpr uint32_t kBackground = 0xF4F7FB;
     constexpr uint32_t kBlueSoft = 0xE7EEFC;
+    constexpr uint32_t kBorder = 0xD8E2F1;
     constexpr uint32_t kGreenSoft = 0xE5F3EB;
 
     auto* screen = lv_screen_active();
@@ -252,8 +253,8 @@ bool LvglDisplay::ShowWifiSetup(const WifiSetupView& view) {
         lv_obj_clear_flag(accent, LV_OBJ_FLAG_SCROLLABLE);
 
         wifi_setup_image_ = lv_image_create(wifi_setup_screen_);
-        lv_obj_set_size(wifi_setup_image_, 62, 62);
-        lv_obj_set_pos(wifi_setup_image_, kInset, 14);
+        lv_obj_set_size(wifi_setup_image_, 54, 54);
+        lv_obj_set_pos(wifi_setup_image_, kInset, 12);
 
         static lv_img_dsc_t nabi_image = {};
         nabi_image.header.magic = LV_IMAGE_HEADER_MAGIC;
@@ -266,118 +267,131 @@ bool LvglDisplay::ShowWifiSetup(const WifiSetupView& view) {
         lv_image_set_src(wifi_setup_image_, &nabi_image);
 
         wifi_setup_title_label_ = lv_label_create(wifi_setup_screen_);
-        lv_obj_set_pos(wifi_setup_title_label_, 84, 16);
-        lv_obj_set_width(wifi_setup_title_label_, kScreenWidth - 96);
+        lv_obj_set_pos(wifi_setup_title_label_, 76, 13);
+        lv_obj_set_width(wifi_setup_title_label_, kScreenWidth - 88);
         lv_obj_set_style_text_color(wifi_setup_title_label_, lv_color_hex(kBlueDark), 0);
-        lv_obj_set_style_text_letter_space(wifi_setup_title_label_, 1, 0);
+        lv_label_set_long_mode(wifi_setup_title_label_, LV_LABEL_LONG_WRAP);
 
         wifi_setup_body_label_ = lv_label_create(wifi_setup_screen_);
-        lv_obj_set_pos(wifi_setup_body_label_, 84, 40);
-        lv_obj_set_width(wifi_setup_body_label_, kScreenWidth - 96);
+        lv_obj_set_pos(wifi_setup_body_label_, 76, 37);
+        lv_obj_set_width(wifi_setup_body_label_, kScreenWidth - 88);
         lv_label_set_long_mode(wifi_setup_body_label_, LV_LABEL_LONG_WRAP);
         lv_obj_set_style_text_color(wifi_setup_body_label_, lv_color_hex(kMuted), 0);
 
         wifi_setup_code_card_ = lv_obj_create(wifi_setup_screen_);
         lv_obj_set_size(wifi_setup_code_card_, kScreenWidth - 2 * kInset, 57);
-        lv_obj_set_pos(wifi_setup_code_card_, kInset, 78);
+        lv_obj_set_pos(wifi_setup_code_card_, kInset, 68);
         lv_obj_set_style_bg_color(wifi_setup_code_card_, lv_color_hex(kBlueSoft), 0);
         lv_obj_set_style_bg_opa(wifi_setup_code_card_, LV_OPA_COVER, 0);
-        lv_obj_set_style_border_width(wifi_setup_code_card_, 0, 0);
-        lv_obj_set_style_radius(wifi_setup_code_card_, 12, 0);
+        lv_obj_set_style_border_color(wifi_setup_code_card_, lv_color_hex(kBorder), 0);
+        lv_obj_set_style_border_width(wifi_setup_code_card_, 1, 0);
+        lv_obj_set_style_radius(wifi_setup_code_card_, 14, 0);
         lv_obj_set_style_pad_all(wifi_setup_code_card_, 0, 0);
         lv_obj_clear_flag(wifi_setup_code_card_, LV_OBJ_FLAG_SCROLLABLE);
 
+        wifi_setup_details_card_ = lv_obj_create(wifi_setup_screen_);
+        lv_obj_set_size(wifi_setup_details_card_, kScreenWidth - 2 * kInset, 74);
+        lv_obj_set_pos(wifi_setup_details_card_, kInset, 134);
+        lv_obj_set_style_bg_color(wifi_setup_details_card_, lv_color_white(), 0);
+        lv_obj_set_style_bg_opa(wifi_setup_details_card_, LV_OPA_COVER, 0);
+        lv_obj_set_style_border_color(wifi_setup_details_card_, lv_color_hex(kBorder), 0);
+        lv_obj_set_style_border_width(wifi_setup_details_card_, 1, 0);
+        lv_obj_set_style_radius(wifi_setup_details_card_, 14, 0);
+        lv_obj_set_style_pad_all(wifi_setup_details_card_, 0, 0);
+        lv_obj_clear_flag(wifi_setup_details_card_, LV_OBJ_FLAG_SCROLLABLE);
+
         wifi_setup_code_caption_ = lv_label_create(wifi_setup_screen_);
-        lv_obj_set_pos(wifi_setup_code_caption_, kInset + 10, 87);
+        lv_obj_set_pos(wifi_setup_code_caption_, kInset + 10, 75);
         lv_obj_set_width(wifi_setup_code_caption_, kScreenWidth - 2 * (kInset + 10));
         lv_obj_set_style_text_align(wifi_setup_code_caption_, LV_TEXT_ALIGN_CENTER, 0);
         lv_obj_set_style_text_color(wifi_setup_code_caption_, lv_color_hex(kBlueDark), 0);
         lv_obj_set_style_text_letter_space(wifi_setup_code_caption_, 1, 0);
 
         wifi_setup_code_label_ = lv_label_create(wifi_setup_screen_);
-        lv_obj_set_pos(wifi_setup_code_label_, kInset + 8, 106);
+        lv_obj_set_pos(wifi_setup_code_label_, kInset + 8, 94);
         lv_obj_set_width(wifi_setup_code_label_, kScreenWidth - 2 * (kInset + 8));
         lv_obj_set_style_text_align(wifi_setup_code_label_, LV_TEXT_ALIGN_CENTER, 0);
         lv_obj_set_style_text_color(wifi_setup_code_label_, lv_color_hex(kBlueDark), 0);
-        lv_obj_set_style_text_letter_space(wifi_setup_code_label_, 5, 0);
+        lv_obj_set_style_text_letter_space(wifi_setup_code_label_, 4, 0);
 
         wifi_setup_details_label_ = lv_label_create(wifi_setup_screen_);
-        lv_obj_set_pos(wifi_setup_details_label_, kInset + 2, 153);
-        lv_obj_set_width(wifi_setup_details_label_, kScreenWidth - 2 * (kInset + 2));
+        lv_obj_set_pos(wifi_setup_details_label_, kInset + 13, 140);
+        lv_obj_set_width(wifi_setup_details_label_, kScreenWidth - 2 * kInset - 26);
         lv_label_set_long_mode(wifi_setup_details_label_, LV_LABEL_LONG_WRAP);
         lv_obj_set_style_text_color(wifi_setup_details_label_, lv_color_hex(kText), 0);
+        lv_obj_set_style_text_line_space(wifi_setup_details_label_, 2, 0);
 
         wifi_setup_touch_label_ = lv_label_create(wifi_setup_screen_);
-        lv_obj_set_pos(wifi_setup_touch_label_, kInset, 218);
+        lv_obj_set_pos(wifi_setup_touch_label_, kInset, kScreenHeight - 21);
         lv_obj_set_width(wifi_setup_touch_label_, kScreenWidth - 2 * kInset);
         lv_obj_set_style_text_align(wifi_setup_touch_label_, LV_TEXT_ALIGN_CENTER, 0);
         lv_obj_set_style_text_color(wifi_setup_touch_label_, lv_color_hex(kMuted), 0);
     }
 
-    const char* title = "Nabi đang khởi động";
-    const char* body = "Mình sẽ giúp bạn kết nối mạng.";
-    const char* code_caption = "MÃ GHÉP ĐÔI NABI";
-    const char* details = "Kết nối Wi-Fi để hoàn tất thiết lập.";
-    const char* touch_hint = "Chạm màn hình để kiểm tra mic và loa";
+    const char* title = "Xin chào, mình là Nabi";
+    const char* body = "Mình luôn sẵn sàng nhé.";
+    const char* code_caption = "MÃ KẾT NỐI DÙNG MỘT LẦN";
+    const char* details = "Kết nối Wi-Fi Nabi, nhập mã rồi mở ứng dụng.";
+    const char* touch_hint = "Chạm để kiểm tra mic và loa";
     uint32_t accent_color = kBlue;
     bool show_code = !view.pairing_code.empty() && (view.stage == WifiSetupStage::kPairing ||
                                                     view.stage == WifiSetupStage::kWaiting);
 
     switch (view.stage) {
         case WifiSetupStage::kPairing:
-            title = "Chào bạn, mình là Nabi";
-            body = "Mở ứng dụng Nabi và nhập mã ghép đôi này.";
-            code_caption = "MÃ GHÉP ĐÔI · CÓ HIỆU LỰC 2 PHÚT";
-            details = "Sau khi ghép đôi, hãy kết nối Wi-Fi để mình lên mạng.";
+            title = "Kết nối với Nabi";
+            body = "Nhập mã trên màn hình.";
+            code_caption = "MÃ GHÉP ĐÔI · HẠN 2 PHÚT";
+            details = "1. Mở ứng dụng Nabi\n2. Nhập mã trên màn hình\n3. Hoàn tất trong 2 phút";
             break;
         case WifiSetupStage::kPairingExpired:
             title = "Mã ghép đôi đã hết hạn";
-            body = "Khởi động lại Nabi để tạo mã ghép đôi mới.";
+            body = "Khởi động lại để tạo mã.";
             code_caption = "GHÉP ĐÔI NABI";
-            details = "Bạn vẫn có thể kết nối Wi-Fi bên dưới để hoàn tất thiết lập.";
+            details = "Mã mới sẽ xuất hiện sau khi Nabi khởi động lại.";
             show_code = false;
             accent_color = kBlueDark;
             break;
         case WifiSetupStage::kWaiting:
-            title = "Nabi sẵn sàng kết nối";
+            title = "Cùng kết nối Wi-Fi nhé";
 #ifdef CONFIG_NABI_ESP_CLOUD_ASSISTANT
-            body = view.pairing_code.empty()
-                       ? "Kết nối điện thoại vào Wi-Fi hiển thị bên dưới."
-                       : "Nhập mã này khi kết nối Wi-Fi Nabi trên điện thoại.";
-            code_caption = "MÃ WI-FI DÙNG MỘT LẦN";
-            details = "Mở ứng dụng Nabi để gửi Wi-Fi nhà bạn.";
+            body = view.pairing_code.empty() ? "Mở ứng dụng Nabi nhé." : "Kết nối Wi-Fi Nabi nhé.";
+            code_caption = "MẬT KHẨU WI-FI DÙNG MỘT LẦN";
+            details = "1. Kết nối Wi-Fi Nabi\n2. Nhập mã trên màn hình\n3. Mở ứng dụng Nabi";
 #else
-            body = "Kết nối điện thoại vào điểm phát Wi-Fi hiển thị bên dưới.";
+            body = "Chọn Wi-Fi Nabi nhé.";
             code_caption = "MÃ GHÉP ĐÔI NABI";
-            details = "Mở trang cấu hình mạng trên điện thoại.";
+            details = "1. Kết nối Wi-Fi Nabi\n2. Mở trang cấu hình trên điện thoại";
             if (show_code) {
-                body = "Mở ứng dụng Nabi để ghép đôi và kết nối Wi-Fi bên dưới.";
+                body = "Mở ứng dụng để ghép đôi.";
             }
 #endif
             break;
         case WifiSetupStage::kConnecting:
-            title = "Đang kết nối Wi-Fi";
-            body = "Nabi đang thử vào mạng bạn đã chọn.";
+            title = "Nabi đang kết nối";
+            body = "Đang kết nối Wi-Fi nhé.";
             code_caption = "MẠNG ĐANG KẾT NỐI";
-            details = view.network_name.empty() ? "Vui lòng chờ trong giây lát."
+            details = view.network_name.empty() ? "Vui lòng chờ trong giây lát nhé."
                                                 : view.network_name.c_str();
             show_code = false;
             accent_color = kBlueDark;
             break;
         case WifiSetupStage::kConnected:
-            title = "Nabi đã kết nối!";
-            body = "Kết nối mạng thành công.";
+            title = "Kết nối thành công";
+            body = "Nabi sẵn sàng đồng hành.";
             code_caption = "WI-FI ĐÃ KẾT NỐI";
-            details = view.network_name.empty() ? "Mình đã sẵn sàng đồng hành cùng bạn."
+            details = view.network_name.empty() ? "Bạn có thể bắt đầu trò chuyện với Nabi."
                                                 : view.network_name.c_str();
             show_code = false;
             accent_color = kGreen;
             break;
         case WifiSetupStage::kFailed:
-            title = "Chưa kết nối được Wi-Fi";
-            body = "Kiểm tra lại mật khẩu hoặc chọn mạng khác.";
+            title = "Chưa kết nối được";
+            body = "Kiểm tra mật khẩu Wi-Fi.";
             code_caption = "THỬ LẠI TRÊN ĐIỆN THOẠI";
-            details = "Kết nối lại vào Wi-Fi của Nabi để cấu hình mạng.";
+            details =
+                "1. Kết nối lại Wi-Fi Nabi\n2. Cập nhật mật khẩu mạng\n3. Gửi lại cấu hình trong "
+                "ứng dụng";
             show_code = false;
             accent_color = kBlueDark;
             break;
@@ -385,12 +399,12 @@ bool LvglDisplay::ShowWifiSetup(const WifiSetupView& view) {
 
     std::string details_text = details;
     if (!view.access_point_name.empty()) {
-        details_text = "1. Wi-Fi: " + view.access_point_name;
+        details_text = "1. Kết nối Wi-Fi: " + view.access_point_name;
 #ifdef CONFIG_NABI_ESP_CLOUD_ASSISTANT
         details_text += "\n2. Nhập mã trên màn hình\n3. Mở ứng dụng Nabi";
 #else
         if (!view.portal_url.empty()) {
-            details_text += "\n2. Mở: " + view.portal_url;
+            details_text += "\n2. Mở " + view.portal_url;
         }
 #endif
     }
@@ -404,12 +418,18 @@ bool LvglDisplay::ShowWifiSetup(const WifiSetupView& view) {
     lv_label_set_text(wifi_setup_details_label_, details_text.c_str());
     lv_label_set_text(wifi_setup_touch_label_, touch_hint);
     if (show_code) {
-        lv_obj_set_pos(wifi_setup_details_label_, kInset + 2, 153);
+        lv_obj_set_pos(wifi_setup_details_card_, kInset, 134);
+        lv_obj_set_height(wifi_setup_details_card_, 74);
+        lv_obj_set_pos(wifi_setup_details_label_, kInset + 13, 140);
+        lv_obj_set_size(wifi_setup_details_label_, kScreenWidth - 2 * kInset - 26, 61);
         lv_obj_remove_flag(wifi_setup_code_card_, LV_OBJ_FLAG_HIDDEN);
         lv_obj_remove_flag(wifi_setup_code_caption_, LV_OBJ_FLAG_HIDDEN);
         lv_obj_remove_flag(wifi_setup_code_label_, LV_OBJ_FLAG_HIDDEN);
     } else {
-        lv_obj_set_pos(wifi_setup_details_label_, kInset + 2, 111);
+        lv_obj_set_pos(wifi_setup_details_card_, kInset, 68);
+        lv_obj_set_height(wifi_setup_details_card_, 140);
+        lv_obj_set_pos(wifi_setup_details_label_, kInset + 13, 82);
+        lv_obj_set_size(wifi_setup_details_label_, kScreenWidth - 2 * kInset - 26, 118);
         lv_obj_add_flag(wifi_setup_code_card_, LV_OBJ_FLAG_HIDDEN);
         lv_obj_add_flag(wifi_setup_code_caption_, LV_OBJ_FLAG_HIDDEN);
         lv_obj_add_flag(wifi_setup_code_label_, LV_OBJ_FLAG_HIDDEN);
@@ -442,6 +462,7 @@ void LvglDisplay::ClearWifiSetup() {
     wifi_setup_title_label_ = nullptr;
     wifi_setup_body_label_ = nullptr;
     wifi_setup_code_card_ = nullptr;
+    wifi_setup_details_card_ = nullptr;
     wifi_setup_code_caption_ = nullptr;
     wifi_setup_code_label_ = nullptr;
     wifi_setup_details_label_ = nullptr;

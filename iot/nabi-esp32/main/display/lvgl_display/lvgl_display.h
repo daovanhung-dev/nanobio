@@ -51,6 +51,7 @@ protected:
     lv_obj_t* wifi_setup_title_label_ = nullptr;
     lv_obj_t* wifi_setup_body_label_ = nullptr;
     lv_obj_t* wifi_setup_code_card_ = nullptr;
+    lv_obj_t* wifi_setup_details_card_ = nullptr;
     lv_obj_t* wifi_setup_code_caption_ = nullptr;
     lv_obj_t* wifi_setup_code_label_ = nullptr;
     lv_obj_t* wifi_setup_details_label_ = nullptr;

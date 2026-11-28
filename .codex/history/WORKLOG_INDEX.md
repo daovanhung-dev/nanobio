@@ -2,7 +2,7 @@
 
 Generated from all `docs/worklog/**/*.md` files.
 
-- Total worklogs: 309
+- Total worklogs: 312
 - Refresh commands: `python3 .codex/tools/update_worklog_learning.py --write` or `powershell -ExecutionPolicy Bypass -File .codex/tools/update_worklog_learning.ps1`
 
 ## Entries
@@ -318,3 +318,6 @@ Generated from all `docs/worklog/**/*.md` files.
 | 2026-11-18 | Bug fix firmware/app, build và nạp firmware vào board OSTB 3ST. | test | NABI_ESP_ASSISTANT, local AP provisioning và Wi-Fi STA. | [Worklog — Sửa luồng lưu Wi-Fi và provisioning Nabi ESP](../../docs/worklog/2026-11-18/002-worklog-nabi-esp-provision-reset.md) |
 | 2026-11-18 | Đọc trạng thái app, truy nguyên lỗi provisioning và sửa firmware. | docs-context | NABI_ESP_ASSISTANT, ESP-IDF NVS và local Wi-Fi provisioning. | [Worklog — Sửa lỗi tên khóa NVS khi cấu hình Nabi ESP](../../docs/worklog/2026-11-18/003-worklog-nabi-esp-nvs-key-limit.md) |
 | 2026-11-18 | bugfix firmware, build/flash và kiểm chứng thiết bị | test | Nabi ESP32 provisioning / Wi‑Fi manager | [Worklog - Fix deadlock AP+STA khi cấu hình Nabi ESP](../../docs/worklog/2026-11-18/004-worklog-nabi-esp-apsta-deadlock.md) |
+| 2026-11-18 | bugfix backend/firmware, test, build và nạp firmware. | test | unknown | [Worklog - Hiện transcript người dùng ngay trên Nabi ESP](../../docs/worklog/2026-11-18/005-worklog-nabi-esp-stt-display.md) |
+| 2026-11-27 | coding | coding | backend meal_catalog, Admin Web, PostgreSQL/Alembic, systemd, Nginx | [Worklog - Release backend va Admin Web production](../../docs/worklog/2026-11-27/001-worklog-admin-backend-release.md) |
+| 2026-11-28 | Coding, firmware UI và audio locale | docs-context | OSTB Nabi 3ST, cloud assistant | [Worklog - Làm mới giao diện cấu hình Wi-Fi OSTB Nabi 3ST](../../docs/worklog/2026-11-28/001-worklog-esp-wifi-setup-ui.md) |

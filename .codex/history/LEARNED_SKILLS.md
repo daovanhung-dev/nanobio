@@ -4,11 +4,11 @@ Generated from the full worklog corpus. Read this after `.codex/AGENTS.md`.
 
 ## Canonical Work Types Seen
 
-- docs-context - Context and docs update: 105 worklog(s)
-- coding - Coding: 55 worklog(s)
+- docs-context - Context and docs update: 106 worklog(s)
+- coding - Coding: 56 worklog(s)
 - bugfix - Direct bugfix: 46 worklog(s)
 - supabase-schema - Supabase schema and RLS: 45 worklog(s)
-- test - Test and verification: 35 worklog(s)
+- test - Test and verification: 36 worklog(s)
 - find-issues - Review and find issues: 11 worklog(s)
 - docs-dd - Design docs: 6 worklog(s)
 - fix-issues - Fix documented issue: 3 worklog(s)
@@ -17,7 +17,7 @@ Generated from the full worklog corpus. Read this after `.codex/AGENTS.md`.
 
 ## Frequent Modules
 
-- unknown: 58
+- unknown: 59
 - catalog nabi_3000_mon_viet_moi.json.: 6
 - M32 FITNESS_TRAINING: 5
 - M01 ONBOARDING_PROFILE: 3

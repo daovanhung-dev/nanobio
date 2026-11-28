@@ -44,6 +44,7 @@ production deployment or cutover.
 | `profile` | Self profile fields | `models.py`, `view.py`, `router.py` |
 | `membership` | Current local entitlement summary | `models.py`, `validate.py`, `query.py`, `view.py`, `router.py` |
 | `family_plus` | Paid-plan group, owner-managed health subjects, member limits and membership context | `models.py`, `query.py`, `view.py`, `router.py` |
+| `meal_catalog` | Authenticated, paginated reads of active, plan-eligible meals with approved nutrition and metadata | `models.py`, `query.py`, `view.py`, `router.py` |
 | `cloud_sync` | Versioned per-user snapshot with SQL-source column allowlists | `models.py`, `contract.py`, `validate.py`, `query.py`, `view.py`, `router.py` |
 | `payments` | Google Play verification and local manual bank-transfer request lifecycle | `models.py`, `validate.py`, `query.py`, `view.py`, `router.py` |
 | `business` | Sale/referral, commissions, point conversions, wellness rewards/rank and Admin business operations | `models.py`, `view.py`, `router.py` |

@@ -15,6 +15,10 @@ logger.error = (message, options) => originalError(redactQueryValues(message), o
 
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, process.cwd(), "");
+  const basePath = (env.VITE_BASE_PATH || "/NanoBioAI/").trim();
+  if (!/^\/(?:[A-Za-z0-9._~-]+\/)+$/.test(basePath)) {
+    throw new Error("VITE_BASE_PATH must be an absolute path ending with '/'.");
+  }
   const target = (
     env.VITE_API_PROXY_TARGET || env.VITE_API_BASE_URL || "http://127.0.0.1:8000"
   ).replace(/\/+$/, "");
@@ -24,7 +28,7 @@ export default defineConfig(({ mode }) => {
     secure: true,
   };
   return {
-    base: "/NanoBioAI/",
+    base: basePath,
     customLogger: logger,
     plugins: [react()],
     server: {

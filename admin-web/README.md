@@ -17,4 +17,6 @@ React, Vite, and TypeScript SPA for super administrators to find and manage user
 
 For a same-origin deployment, leave `VITE_API_BASE_URL` empty and route `/api/v1` and `/health` to the backend. For a separate HTTPS API origin, set `VITE_API_BASE_URL` at build time.
 
-The browser stores the rotating login session in `sessionStorage`. The app requires `super_admin` and checks `/health/ready` before enabling writes. It does not contain production credentials and is not deployed by this project change.
+The default build base path is `/NanoBioAI/` for GitHub Pages. To build a same-origin server release under `/admin/`, set `VITE_BASE_PATH=/admin/` and leave `VITE_API_BASE_URL` empty. The server must route `/admin/` to the static bundle and `/api/v1` plus `/health` to the backend.
+
+The browser stores the rotating login session in `sessionStorage`. The app requires `super_admin` and checks `/health/ready` before enabling writes. GitHub Pages deployment is defined in `.github/workflows/deploy-admin-web.yml`; the self-hosted `/admin/` release is deployed separately.

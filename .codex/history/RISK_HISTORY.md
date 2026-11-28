@@ -1505,3 +1505,12 @@ Raw risk/failure/skip history extracted from worklogs. This file is not part of 
 - docs/worklog/2026-11-18/004-worklog-nabi-esp-apsta-deadlock.md :: ## Loi/Rui ro
 - docs/worklog/2026-11-18/004-worklog-nabi-esp-apsta-deadlock.md :: - Chua fix: lần WSS đầu tiên sau nạp bị HTTP 403; lần reboot kế tiếp thành công. Chưa xác định lý do lần từ chối đầu.
 - docs/worklog/2026-11-18/004-worklog-nabi-esp-apsta-deadlock.md :: - Can kiem tra tiep: xác nhận app kết thúc spinner trên điện thoại và thử một lượt STT → AI → TTS thật.
+- docs/worklog/2026-11-27/001-worklog-admin-backend-release.md :: - `uv run pytest`: PASS (93 passed, 2 skipped).
+- docs/worklog/2026-11-27/001-worklog-admin-backend-release.md :: - `python3 tools/validate_docs_source_truth.py`: FAIL - repo hien khong co `docs/audit/source_truth_manifest.json`; khong tao manifest ngoai pham vi release.
+- docs/worklog/2026-11-27/001-worklog-admin-backend-release.md :: - `.codex/tools/validate_codex_integrity.ps1`: SKIPPED - executor khong co `pwsh`; `git diff --check` PASS.
+- docs/worklog/2026-11-27/001-worklog-admin-backend-release.md :: ## Loi/Rui ro
+- docs/worklog/2026-11-27/001-worklog-admin-backend-release.md :: - Chua fix (ngoai pham vi release): source-truth validator bao thieu `docs/audit/source_truth_manifest.json`; PowerShell wrapper khong chay duoc tren executor nay do khong co `pwsh`.
+- docs/worklog/2026-11-27/001-worklog-admin-backend-release.md :: - Can kiem tra tiep: phuc hoi hoac tao manifest trong mot phien audit docs rieng. Khong co loi service/runtime; production migration chi ghi nhan merge revision va backup truoc release con duoc luu trong thu muc bao ve.
+- docs/worklog/2026-11-28/001-worklog-esp-wifi-setup-ui.md :: - `.codex/tools/validate_codex_integrity.ps1`: SKIPPED - host không có `pwsh`/`powershell`; kiểm tra UTF-8, mojibake, whitespace và link mục tiêu bằng Python: PASS.
+- docs/worklog/2026-11-28/001-worklog-esp-wifi-setup-ui.md :: ## Lỗi/Rủi ro
+- docs/worklog/2026-11-28/001-worklog-esp-wifi-setup-ui.md :: - Cần kiểm tra tiếp: sau khi người dùng cấu hình Wi-Fi bằng ứng dụng, thử một lượt thoại STT → hiển thị transcript → phản hồi âm thanh trên thiết bị.

@@ -2,7 +2,7 @@
 
 - Canonical key: test
 - Workflow: .codex/workflows/test.md
-- Generated from 35 worklog(s).
+- Generated from 36 worklog(s).
 
 ## When To Read
 
@@ -39,10 +39,11 @@
 - Historical task type: Build firmware, kiểm tra server, nạp và xác minh boot trên thiết bị thật; cập nhật hồ sơ triển khai. (1)
 - Historical task type: Bug fix firmware/app, build và nạp firmware vào board OSTB 3ST. (1)
 - Historical task type: bugfix firmware, build/flash và kiểm chứng thiết bị (1)
+- Historical task type: bugfix backend/firmware, test, build và nạp firmware. (1)
 
 ## Common Modules
 
-- unknown: 6
+- unknown: 7
 - M08 HEALTH_SCORE_HABITS.: 1
 - M15 ADMIN_DASHBOARD, M16 ADMIN_OPS.: 1
 - lib/features/nabi/, lib/app_versions/v1/features/nabi/, AI chat v1: 1

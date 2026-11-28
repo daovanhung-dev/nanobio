@@ -15,6 +15,7 @@ from sqlalchemy import (
     ForeignKeyConstraint,
     Index,
     Integer,
+    Numeric,
     String,
     Text,
     UniqueConstraint,
@@ -28,6 +29,91 @@ from nanobio_backend.db.base import Base
 
 def now_utc() -> datetime:
     return datetime.now(UTC)
+
+
+class MealCatalog(Base):
+    __tablename__ = "meal_catalog"
+    __table_args__ = (
+        CheckConstraint(
+            "calories >= 0 AND protein >= 0 AND carbs >= 0 AND fat >= 0 "
+            "AND fiber >= 0 AND water_ml >= 0 "
+            "AND (sugar_g IS NULL OR sugar_g >= 0) "
+            "AND (saturated_fat_g IS NULL OR saturated_fat_g >= 0) "
+            "AND (sodium_mg IS NULL OR sodium_mg >= 0) "
+            "AND (cholesterol_mg IS NULL OR cholesterol_mg >= 0) "
+            "AND (potassium_mg IS NULL OR potassium_mg >= 0) "
+            "AND (calcium_mg IS NULL OR calcium_mg >= 0) "
+            "AND (iron_mg IS NULL OR iron_mg >= 0)",
+            name="ck_meal_catalog_nutrition_nonnegative",
+        ),
+        Index("ix_meal_catalog_active_type_code", "is_active", "meal_type", "code"),
+    )
+
+    code: Mapped[str] = mapped_column(String(200), primary_key=True)
+    meal_type: Mapped[str] = mapped_column(Text)
+    meal_name: Mapped[str] = mapped_column(Text)
+    description: Mapped[str] = mapped_column(Text)
+    cooking_instructions: Mapped[str] = mapped_column(Text)
+    calories: Mapped[int] = mapped_column(Integer)
+    protein: Mapped[float] = mapped_column(Float)
+    carbs: Mapped[float] = mapped_column(Float)
+    fat: Mapped[float] = mapped_column(Float)
+    fiber: Mapped[float] = mapped_column(Float)
+    water_ml: Mapped[int] = mapped_column(Integer)
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True, server_default=text("true"))
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=now_utc, server_default=func.now()
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=now_utc, server_default=func.now()
+    )
+    health_topic_code: Mapped[str | None] = mapped_column(Text, nullable=True)
+    health_topic_name: Mapped[str | None] = mapped_column(Text, nullable=True)
+    health_topic_description: Mapped[str | None] = mapped_column(Text, nullable=True)
+    chapter_number: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    chapter_name: Mapped[str | None] = mapped_column(Text, nullable=True)
+    ingredients_json: Mapped[list[Any]] = mapped_column(
+        JSON, default=list, server_default=text("'[]'")
+    )
+    cooking_steps_json: Mapped[list[Any]] = mapped_column(
+        JSON, default=list, server_default=text("'[]'")
+    )
+    benefits: Mapped[str | None] = mapped_column(Text, nullable=True)
+    serving_size: Mapped[str | None] = mapped_column(Text, nullable=True)
+    allergen_tags_json: Mapped[list[Any]] = mapped_column(
+        JSON, default=list, server_default=text("'[]'")
+    )
+    avoid_condition_tags_json: Mapped[list[Any]] = mapped_column(
+        JSON, default=list, server_default=text("'[]'")
+    )
+    nutrition_status: Mapped[str] = mapped_column(
+        Text, default="missing_source_data", server_default=text("'missing_source_data'")
+    )
+    constraint_metadata_status: Mapped[str] = mapped_column(
+        Text,
+        default="awaiting_professional_review",
+        server_default=text("'awaiting_professional_review'"),
+    )
+    metadata_status: Mapped[str] = mapped_column(
+        Text, default="source_imported", server_default=text("'source_imported'")
+    )
+    is_plan_eligible: Mapped[bool] = mapped_column(
+        Boolean, default=False, server_default=text("false")
+    )
+    source_name: Mapped[str | None] = mapped_column(Text, nullable=True)
+    source_page: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    source_chapter: Mapped[str | None] = mapped_column(Text, nullable=True)
+    source_topic: Mapped[str | None] = mapped_column(Text, nullable=True)
+    source_recipe_order: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    source_hash: Mapped[str | None] = mapped_column(Text, nullable=True)
+    version: Mapped[int] = mapped_column(Integer, default=1, server_default=text("1"))
+    sugar_g: Mapped[float | None] = mapped_column(Numeric(10, 2), nullable=True)
+    saturated_fat_g: Mapped[float | None] = mapped_column(Numeric(10, 2), nullable=True)
+    sodium_mg: Mapped[float | None] = mapped_column(Numeric(12, 2), nullable=True)
+    cholesterol_mg: Mapped[float | None] = mapped_column(Numeric(12, 2), nullable=True)
+    potassium_mg: Mapped[float | None] = mapped_column(Numeric(12, 2), nullable=True)
+    calcium_mg: Mapped[float | None] = mapped_column(Numeric(12, 2), nullable=True)
+    iron_mg: Mapped[float | None] = mapped_column(Numeric(12, 2), nullable=True)
 
 
 class User(Base):
