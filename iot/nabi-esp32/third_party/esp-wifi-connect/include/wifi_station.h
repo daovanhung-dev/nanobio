@@ -68,6 +68,7 @@ public:
 private:
     EventGroupHandle_t event_group_;
     esp_timer_handle_t timer_handle_ = nullptr;
+    esp_timer_handle_t apsta_retry_timer_ = nullptr;
     esp_event_handler_instance_t instance_any_id_ = nullptr;
     esp_event_handler_instance_t instance_got_ip_ = nullptr;
     esp_netif_t* station_netif_ = nullptr;
@@ -80,6 +81,8 @@ private:
     uint8_t failure_retry_cnt_ = 3;  // Retries on strongest AP before falling back
     int reconnect_count_ = 0;
     std::atomic_bool station_started_with_config_ap_{false};
+    std::atomic_bool apsta_retry_pending_{false};
+    uint8_t apsta_retry_count_ = 0;
 
     // Exponential backoff for scan interval
     int scan_min_interval_microseconds_ = 10 * 1000 * 1000;   // Default 10 seconds

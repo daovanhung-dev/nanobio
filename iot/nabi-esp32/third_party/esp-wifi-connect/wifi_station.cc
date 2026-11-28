@@ -19,6 +19,11 @@
 #define WIFI_EVENT_SCAN_DONE_BIT BIT2
 #define MAX_RECONNECT_COUNT 5
 
+namespace {
+constexpr uint64_t APSTA_RETRY_DELAY_US = 3 * 1000 * 1000;
+constexpr uint8_t APSTA_RETRY_COUNT = 1;
+}  // namespace
+
 WifiStation::WifiStation() {
     // Create the event group
     event_group_ = xEventGroupCreate();
@@ -74,6 +79,13 @@ void WifiStation::Stop(bool keep_config_ap) {
         esp_timer_delete(timer_handle_);
         timer_handle_ = nullptr;
     }
+    if (apsta_retry_timer_ != nullptr) {
+        esp_timer_stop(apsta_retry_timer_);
+        esp_timer_delete(apsta_retry_timer_);
+        apsta_retry_timer_ = nullptr;
+    }
+    apsta_retry_pending_.store(false);
+    apsta_retry_count_ = 0;
 
     // Now safe to stop scan, disconnect and stop WiFi (no event callbacks will fire)
     esp_wifi_scan_stop();
@@ -127,6 +139,8 @@ void WifiStation::Start(bool keep_config_ap) {
     use_saved_channels_scan_ = true;
     last_scan_used_saved_channels_ = false;
     station_started_with_config_ap_.store(keep_config_ap);
+    apsta_retry_pending_.store(false);
+    apsta_retry_count_ = 0;
 
     // Create the default WiFi station interface
     station_netif_ = esp_netif_create_default_wifi_sta();
@@ -166,6 +180,31 @@ void WifiStation::Start(bool keep_config_ap) {
         .skip_unhandled_events = false};
     ESP_ERROR_CHECK(esp_timer_create(&timer_args, &timer_handle_));
     if (keep_config_ap) {
+        esp_timer_create_args_t retry_timer_args = {
+            .callback =
+                [](void* arg) {
+                    auto* self = static_cast<WifiStation*>(arg);
+                    self->apsta_retry_pending_.store(false);
+                    if (!self->station_started_with_config_ap_.load() || self->IsConnected()) {
+                        return;
+                    }
+
+                    ESP_LOGI(TAG, "Retrying AP+STA Wi-Fi association after delay");
+                    const auto result = esp_wifi_connect();
+                    if (result != ESP_OK) {
+                        ESP_LOGW(TAG, "AP+STA delayed retry could not start: %s",
+                                 esp_err_to_name(result));
+                        self->reconnect_count_ = MAX_RECONNECT_COUNT;
+                        esp_timer_start_once(self->timer_handle_,
+                                             self->scan_current_interval_microseconds_);
+                    }
+                },
+            .arg = this,
+            .dispatch_method = ESP_TIMER_TASK,
+            .name = "WiFiApstaRetry",
+            .skip_unhandled_events = false};
+        ESP_ERROR_CHECK(esp_timer_create(&retry_timer_args, &apsta_retry_timer_));
+
         // The AP has already started the shared Wi-Fi driver. Its initial scan
         // may still be running, so stop it before the station starts its own
         // scan while preserving the AP interface.
@@ -279,6 +318,12 @@ void WifiStation::HandleScanResult() {
 }
 
 void WifiStation::StartConnect() {
+    if (apsta_retry_timer_ != nullptr) {
+        esp_timer_stop(apsta_retry_timer_);
+    }
+    apsta_retry_pending_.store(false);
+    apsta_retry_count_ = 0;
+
     auto ap_record = connect_queue_.front();
     connect_queue_.erase(connect_queue_.begin());
     ssid_ = ap_record.ssid;
@@ -324,6 +369,11 @@ void WifiStation::StartConnect() {
         wifi_config.sta.scan_method = WIFI_FAST_SCAN;
         wifi_config.sta.sort_method = WIFI_CONNECT_AP_BY_SIGNAL;
         wifi_config.sta.failure_retry_cnt = failure_retry_cnt_;
+    }
+    if (station_started_with_config_ap_.load()) {
+        // Retry AP+STA association after a delay rather than relying on
+        // immediate driver retries while the shared radio changes channels.
+        wifi_config.sta.failure_retry_cnt = 1;
     }
     wifi_config.sta.listen_interval = 10;
     ESP_ERROR_CHECK(esp_wifi_set_config(WIFI_IF_STA, &wifi_config));
@@ -434,6 +484,25 @@ void WifiStation::WifiEventHandler(void* arg, esp_event_base_t event_base, int32
             this_->on_disconnected_(event->reason);
         }
 
+        if (this_->station_started_with_config_ap_.load()) {
+            if (this_->apsta_retry_pending_.load()) {
+                return;
+            }
+            if (this_->apsta_retry_count_ < APSTA_RETRY_COUNT) {
+                this_->apsta_retry_count_++;
+                this_->apsta_retry_pending_.store(true);
+                const auto result = esp_timer_start_once(this_->apsta_retry_timer_,
+                                                         APSTA_RETRY_DELAY_US);
+                if (result == ESP_OK) {
+                    ESP_LOGI(TAG, "Scheduling delayed AP+STA Wi-Fi retry");
+                    return;
+                }
+                this_->apsta_retry_pending_.store(false);
+                ESP_LOGW(TAG, "Could not schedule AP+STA retry: %s", esp_err_to_name(result));
+            }
+            this_->reconnect_count_ = MAX_RECONNECT_COUNT;
+        }
+
         if (this_->reconnect_count_ < MAX_RECONNECT_COUNT) {
             esp_wifi_connect();
             this_->reconnect_count_++;
@@ -463,6 +532,12 @@ void WifiStation::IpEventHandler(void* arg, esp_event_base_t event_base, int32_t
     esp_ip4addr_ntoa(&event->ip_info.ip, ip_address, sizeof(ip_address));
     this_->ip_address_ = ip_address;
     ESP_LOGI(TAG, "Got IP: %s", this_->ip_address_.c_str());
+
+    this_->apsta_retry_pending_.store(false);
+    this_->apsta_retry_count_ = 0;
+    if (this_->apsta_retry_timer_ != nullptr) {
+        esp_timer_stop(this_->apsta_retry_timer_);
+    }
     
     xEventGroupSetBits(this_->event_group_, WIFI_EVENT_CONNECTED);
     this_->was_connected_ = true;  // Mark as connected for disconnect notification

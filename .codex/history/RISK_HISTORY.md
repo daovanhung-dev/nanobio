@@ -1514,3 +1514,15 @@ Raw risk/failure/skip history extracted from worklogs. This file is not part of 
 - docs/worklog/2026-11-28/001-worklog-esp-wifi-setup-ui.md :: - `.codex/tools/validate_codex_integrity.ps1`: SKIPPED - host không có `pwsh`/`powershell`; kiểm tra UTF-8, mojibake, whitespace và link mục tiêu bằng Python: PASS.
 - docs/worklog/2026-11-28/001-worklog-esp-wifi-setup-ui.md :: ## Lỗi/Rủi ro
 - docs/worklog/2026-11-28/001-worklog-esp-wifi-setup-ui.md :: - Cần kiểm tra tiếp: sau khi người dùng cấu hình Wi-Fi bằng ứng dụng, thử một lượt thoại STT → hiển thị transcript → phản hồi âm thanh trên thiết bị.
+- docs/worklog/2026-11-28/002-worklog-nabi-esp-apsta-retry.md :: # Worklog - Fix Nabi ESP timeout khi kết nối Wi-Fi nhà
+- docs/worklog/2026-11-28/002-worklog-nabi-esp-apsta-retry.md :: - Đọc trạng thái ESP qua GET `/nabi/status`: contract 4, protocol 3, `setup_state=failed`, `error_code=wifi_connect_timeout`.
+- docs/worklog/2026-11-28/002-worklog-nabi-esp-apsta-retry.md :: - GET `/nabi/status` qua ADB và Wi-Fi Nabi: PASS - trả `wifi_connect_timeout`.
+- docs/worklog/2026-11-28/002-worklog-nabi-esp-apsta-retry.md :: - GET `/nabi/status` tới địa chỉ LAN sau boot: BLOCKED - connection refused; setup AP đã không còn hoạt động trên điện thoại.
+- docs/worklog/2026-11-28/002-worklog-nabi-esp-apsta-retry.md :: - `.codex/tools/validate_codex_integrity.ps1`: SKIPPED - môi trường không có `pwsh` hoặc `powershell`; inventory Git và whitespace của file mới đã được kiểm tra riêng.
+- docs/worklog/2026-11-28/002-worklog-nabi-esp-apsta-retry.md :: ## Loi/Rui ro
+- docs/worklog/2026-11-28/002-worklog-nabi-esp-apsta-retry.md :: - Chua fix: Chưa kiểm tra lại nhánh AP+STA bằng lần gửi cấu hình mới; chưa xác nhận status `ready` qua app.
+- docs/worklog/2026-11-28/002-worklog-nabi-esp-apsta-retry.md :: - Can kiem tra tiep: Giữ nút BOOT để mở AP cấu hình, dùng điện thoại kết nối AP và gửi lại cấu hình qua ứng dụng; xác nhận `setup_state=ready`.
+- docs/worklog/2026-11-28/002-worklog-nabi-esp-apsta-retry.md :: - Bang chung kiem chung: status API trước flash `wifi_connect_timeout`, 6 test tập trung, 143 test suite (1 skip), build ESP32-S3, live OTA metadata chọn OTA0, esptool verify và log boot Wi-Fi connected.
+- docs/worklog/2026-11-28/003-worklog-nabi-voice-latency.md :: - `uv run pytest` (tại `backend/`): PASS - 97 passed, 2 skipped.
+- docs/worklog/2026-11-28/003-worklog-nabi-voice-latency.md :: ## Giới hạn / việc cần kiểm tra tiếp
+- docs/worklog/2026-11-28/003-worklog-nabi-voice-latency.md :: - Bằng chứng: 97 backend tests, 2 skipped, Ruff, format check và mypy đều pass.

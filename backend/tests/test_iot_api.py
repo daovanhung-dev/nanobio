@@ -1,7 +1,6 @@
 import hashlib
 import json
 from datetime import UTC, datetime, timedelta
-from types import SimpleNamespace
 from uuid import UUID, uuid4
 
 from sqlalchemy import select
@@ -396,6 +395,14 @@ def test_voice_response_is_bounded_at_a_word_boundary():
     assert response[len(bounded) - 1] == " "
 
 
+def test_voice_partial_transcript_matching_ignores_punctuation_but_not_content():
+    from nanobio_backend.modules.iot.voice import _take_complete_sentence, _transcripts_match
+
+    assert _transcripts_match("Tôi muốn hỏi về sức khỏe", "Tôi muốn hỏi về sức khỏe.")
+    assert not _transcripts_match("Tôi muốn hỏi về sức khỏe", "Tôi muốn hỏi về giấc ngủ")
+    assert _take_complete_sentence("Nabi trả lời. Phần tiếp") == ("Nabi trả lời.", "Phần tiếp")
+
+
 def test_voice_transcript_is_sent_before_tts_failure(runtime, monkeypatch, caplog):
     from nanobio_backend.modules.iot import voice
 
@@ -408,15 +415,15 @@ def test_voice_transcript_is_sent_before_tts_failure(runtime, monkeypatch, caplo
     async def transcribe(_settings, _packets):
         return "Tôi muốn hỏi về sức khỏe."
 
-    async def synthesize(_settings, _text):
+    async def synthesize(_settings, _text, *, client=None):
         raise voice.SpeechWorkerHTTPError(422)
 
     class FakeOllamaClient:
         def __init__(self, _settings):
             pass
 
-        def generate(self, _messages, **_kwargs):
-            return SimpleNamespace(text="Nabi trả lời.", complete=True)
+        def stream(self, _messages, **_kwargs):
+            yield "Nabi trả lời."
 
     monkeypatch.setattr(voice, "transcribe_audio", transcribe)
     monkeypatch.setattr(voice, "synthesize_audio", synthesize)
@@ -440,7 +447,7 @@ def test_voice_transcript_is_sent_before_tts_failure(runtime, monkeypatch, caplo
     assert failure["type"] == "alert"
     assert "Tôi muốn hỏi về sức khỏe." not in caplog.text
     assert "voice transcript sent (chars=25)" in caplog.text
-    assert "voice synthesis failed (worker_status=422 answer_chars=13)" in caplog.text
+    assert "voice synthesis failed (worker_status=422)" in caplog.text
 
 
 def test_single_websocket_lease_and_voice_exchange_stays_in_memory(runtime, monkeypatch, caplog):
@@ -457,7 +464,7 @@ def test_single_websocket_lease_and_voice_exchange_stays_in_memory(runtime, monk
     async def transcribe(_settings, _packets):
         return "Tôi muốn hỏi về sức khỏe."
 
-    async def synthesize(_settings, text):
+    async def synthesize(_settings, text, *, client=None):
         assert text == "Nabi trả lời."
         return [b"\xf8\xff\xfe"]
 
@@ -465,9 +472,9 @@ def test_single_websocket_lease_and_voice_exchange_stays_in_memory(runtime, monk
         def __init__(self, _settings):
             pass
 
-        def generate(self, messages, **_kwargs):
+        def stream(self, messages, **_kwargs):
             observed_messages.extend(messages)
-            return SimpleNamespace(text="Nabi trả lời.", complete=True)
+            yield "Nabi trả lời."
 
     monkeypatch.setattr(voice, "transcribe_audio", transcribe)
     monkeypatch.setattr(voice, "synthesize_audio", synthesize)
@@ -532,6 +539,168 @@ def test_single_websocket_lease_and_voice_exchange_stays_in_memory(runtime, monk
             row for row in db.scalars(select(CloudSnapshot)) if "Tôi muốn hỏi" in str(row.payload)
         ]
         assert transcript_rows == []
+
+
+def test_voice_uses_prepared_response_when_final_transcript_matches(runtime, monkeypatch, caplog):
+    import threading
+
+    from nanobio_backend.modules.iot import voice
+
+    client, _, settings = runtime
+    _, owner_headers = _signup(client, "0912345690")
+    device_id = "a1111111111111111111111111111111"
+    access, _, _ = _pair_device(client, owner_headers, device_id=device_id)
+    client.app.state.settings = settings.model_copy(update={"ollama_enabled": True})
+    transcript_calls: list[tuple[str, int]] = []
+    streamed_questions: list[str] = []
+    first_sentence_synthesized = threading.Event()
+
+    async def transcribe(_settings, packets, *, stage="final"):
+        transcript_calls.append((stage, len(packets)))
+        return "Bạn hỏi về sức khỏe."
+
+    async def synthesize(_settings, _text, *, client=None):
+        if _text == "Nabi trả lời.":
+            first_sentence_synthesized.set()
+        return [b"\xf8\xff\xfe"]
+
+    class FakeOllamaClient:
+        def __init__(self, _settings):
+            pass
+
+        def stream(self, messages, **_kwargs):
+            streamed_questions.extend(
+                item["content"] for item in messages if item["role"] == "user"
+            )
+            yield "Nabi trả lời. "
+            assert first_sentence_synthesized.wait(timeout=2)
+            yield "Bạn nên nghỉ ngơi."
+
+    monkeypatch.setattr(voice, "transcribe_audio", transcribe)
+    monkeypatch.setattr(voice, "synthesize_audio", synthesize)
+    monkeypatch.setattr(voice, "OllamaClient", FakeOllamaClient)
+    caplog.set_level("INFO", logger="nanobio.iot.voice")
+
+    headers = {"Authorization": f"Bearer {access}", "Protocol-Version": "3"}
+    with client.websocket_connect("/api/v1/iot/ws", headers=headers) as websocket:
+        websocket.receive_text()
+        websocket.send_text(json.dumps({"type": "listen", "state": "start"}))
+        for _ in range(30):
+            websocket.send_bytes(b"\x00\x00\x00\x03abc")
+        websocket.send_text(json.dumps({"type": "listen", "state": "stop"}))
+
+        assert json.loads(websocket.receive_text())["type"] == "stt"
+        assert json.loads(websocket.receive_text())["state"] == "start"
+        first_sentence = json.loads(websocket.receive_text())
+        websocket.receive_bytes()
+        second_sentence = json.loads(websocket.receive_text())
+        websocket.receive_bytes()
+        assert json.loads(websocket.receive_text())["state"] == "stop"
+
+    assert first_sentence["text"] == "Nabi trả lời."
+    assert second_sentence["text"] == "Nabi trả lời. Bạn nên nghỉ ngơi."
+    assert [stage for stage, _ in transcript_calls].count("partial") >= 2
+    assert streamed_questions == ["Bạn hỏi về sức khỏe."]
+    assert "voice partial transcript stable" in caplog.text
+    assert "speculative_match=True" in caplog.text
+
+
+def test_voice_discards_prepared_response_when_final_transcript_changes(runtime, monkeypatch):
+    import asyncio
+
+    from nanobio_backend.modules.iot import voice
+
+    client, _, settings = runtime
+    _, owner_headers = _signup(client, "0912345691")
+    device_id = "a2111111111111111111111111111111"
+    access, _, _ = _pair_device(client, owner_headers, device_id=device_id)
+    client.app.state.settings = settings.model_copy(update={"ollama_enabled": True})
+    streamed_questions: list[str] = []
+    spoken_texts: list[str] = []
+
+    async def transcribe(_settings, packets, *, stage="final"):
+        if stage == "final":
+            await asyncio.sleep(0.05)
+        return "Câu hỏi tạm." if stage == "partial" else "Câu hỏi chính xác."
+
+    async def synthesize(_settings, text, *, client=None):
+        spoken_texts.append(text)
+        return [b"\xf8\xff\xfe"]
+
+    class FakeOllamaClient:
+        def __init__(self, _settings):
+            pass
+
+        def stream(self, messages, **_kwargs):
+            question = next(item["content"] for item in messages if item["role"] == "user")
+            streamed_questions.append(question)
+            yield "Trả lời tạm." if question == "Câu hỏi tạm." else "Trả lời chính xác."
+
+    monkeypatch.setattr(voice, "transcribe_audio", transcribe)
+    monkeypatch.setattr(voice, "synthesize_audio", synthesize)
+    monkeypatch.setattr(voice, "OllamaClient", FakeOllamaClient)
+
+    headers = {"Authorization": f"Bearer {access}", "Protocol-Version": "3"}
+    with client.websocket_connect("/api/v1/iot/ws", headers=headers) as websocket:
+        websocket.receive_text()
+        websocket.send_text(json.dumps({"type": "listen", "state": "start"}))
+        for _ in range(30):
+            websocket.send_bytes(b"\x00\x00\x00\x03abc")
+        websocket.send_text(json.dumps({"type": "listen", "state": "stop"}))
+
+        assert json.loads(websocket.receive_text())["type"] == "stt"
+        assert json.loads(websocket.receive_text())["state"] == "start"
+        final_sentence = json.loads(websocket.receive_text())
+        websocket.receive_bytes()
+        assert json.loads(websocket.receive_text())["state"] == "stop"
+
+    assert streamed_questions == ["Câu hỏi tạm.", "Câu hỏi chính xác."]
+    assert spoken_texts == ["Trả lời tạm.", "Trả lời chính xác."]
+    assert final_sentence["text"] == "Trả lời chính xác."
+
+
+def test_voice_sends_tts_stop_if_later_sentence_synthesis_fails(runtime, monkeypatch):
+    from nanobio_backend.modules.iot import voice
+
+    client, _, settings = runtime
+    _, owner_headers = _signup(client, "0912345692")
+    device_id = "a3111111111111111111111111111111"
+    access, _, _ = _pair_device(client, owner_headers, device_id=device_id)
+    client.app.state.settings = settings.model_copy(update={"ollama_enabled": True})
+
+    async def transcribe(_settings, _packets):
+        return "Tôi có câu hỏi."
+
+    async def synthesize(_settings, text, *, client=None):
+        if text == "Câu sau.":
+            raise voice.SpeechWorkerHTTPError(503)
+        return [b"\xf8\xff\xfe"]
+
+    class FakeOllamaClient:
+        def __init__(self, _settings):
+            pass
+
+        def stream(self, _messages, **_kwargs):
+            yield "Câu đầu. "
+            yield "Câu sau."
+
+    monkeypatch.setattr(voice, "transcribe_audio", transcribe)
+    monkeypatch.setattr(voice, "synthesize_audio", synthesize)
+    monkeypatch.setattr(voice, "OllamaClient", FakeOllamaClient)
+
+    headers = {"Authorization": f"Bearer {access}", "Protocol-Version": "3"}
+    with client.websocket_connect("/api/v1/iot/ws", headers=headers) as websocket:
+        websocket.receive_text()
+        websocket.send_text(json.dumps({"type": "listen", "state": "start"}))
+        websocket.send_bytes(b"\x00\x00\x00\x03abc")
+        websocket.send_text(json.dumps({"type": "listen", "state": "stop"}))
+
+        assert json.loads(websocket.receive_text())["type"] == "stt"
+        assert json.loads(websocket.receive_text())["state"] == "start"
+        assert json.loads(websocket.receive_text())["text"] == "Câu đầu."
+        websocket.receive_bytes()
+        assert json.loads(websocket.receive_text())["state"] == "stop"
+        assert json.loads(websocket.receive_text())["type"] == "alert"
 
 
 def test_personal_context_honors_per_device_consent_unlock_and_owner(runtime):

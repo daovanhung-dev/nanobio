@@ -6,9 +6,14 @@ import hashlib
 import hmac
 import json
 import logging
+import re
 import struct
-from collections.abc import Sequence
+import threading
+import time
+import unicodedata
+from collections.abc import AsyncIterator, Sequence
 from contextlib import suppress
+from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from typing import Any, Literal, TypedDict
 from uuid import uuid4
@@ -26,6 +31,7 @@ from nanobio_backend.db.models import IotDevice, IotDeviceCredential, IotDeviceS
 from nanobio_backend.modules.auth.view import consume_rate_limit
 from nanobio_backend.modules.iot.view import build_personal_context
 from nanobio_backend.services.ollama_client import (
+    OllamaChatMessage,
     OllamaClient,
     OllamaContextLimitError,
     OllamaInvalidResponseError,
@@ -52,12 +58,49 @@ MAX_VOICE_RESPONSE_CHARS = 280
 MAX_HISTORY_MESSAGES = 12
 INPUT_SAMPLE_RATE = 16_000
 OUTPUT_SAMPLE_RATE = 24_000
+PARTIAL_TRANSCRIBE_MIN_FRAMES = 18
+PARTIAL_TRANSCRIBE_INTERVAL_FRAMES = 12
+PARTIAL_TRANSCRIBE_MAX_UPDATES = 4
+PARTIAL_STABLE_UPDATES = 2
+
+_STREAM_DONE = object()
 
 
 class SpeechWorkerHTTPError(RuntimeError):
     def __init__(self, status_code: int) -> None:
         super().__init__("speech_worker_http_error")
         self.status_code = status_code
+
+
+class VoicePreparationError(RuntimeError):
+    def __init__(self, stage: Literal["rate_limit", "context"]) -> None:
+        super().__init__(stage)
+        self.stage = stage
+
+
+@dataclass(frozen=True)
+class SpeechSentence:
+    text: str
+    packets: list[bytes]
+
+
+@dataclass
+class VoiceTurnState:
+    trace_id: str = field(default_factory=lambda: uuid4().hex)
+    partial_task: asyncio.Task[str] | None = None
+    prepared_task: asyncio.Task[str] | None = None
+    prepared_queue: asyncio.Queue[object] | None = None
+    stream_cancel: threading.Event | None = None
+    partial_candidate: str = ""
+    partial_candidate_count: int = 0
+    stable_transcript: str = ""
+    last_partial_frame_count: int = 0
+    rate_limit_charged: bool = False
+    cancelled: bool = False
+    stopped_at: float | None = None
+    preparation_started_at: float | None = None
+    first_token_at: float | None = None
+    first_tts_at: float | None = None
 
 
 def _hash(value: str) -> str:
@@ -188,21 +231,35 @@ def _wrap_v3_opus_frame(packet: bytes) -> bytes:
 
 
 async def _call_speech_worker(
-    settings: Any, path: str, payload: dict[str, object], *, timeout_seconds: float
+    settings: Any,
+    path: str,
+    payload: dict[str, object],
+    *,
+    timeout_seconds: float,
+    client: httpx.AsyncClient | None = None,
 ) -> dict[str, Any]:
     token = settings.iot_speech_worker_token
     secret = token.get_secret_value() if token is not None else ""
     if len(secret) < 32:
         raise RuntimeError("speech_worker_not_configured")
-    async with httpx.AsyncClient(
-        base_url=settings.iot_speech_worker_url,
-        timeout=httpx.Timeout(timeout_seconds, connect=2.0),
-        trust_env=False,
-    ) as client:
+    timeout = httpx.Timeout(timeout_seconds, connect=2.0)
+    if client is None:
+        async with httpx.AsyncClient(
+            base_url=settings.iot_speech_worker_url,
+            timeout=timeout,
+            trust_env=False,
+        ) as session:
+            response = await session.post(
+                path,
+                json=payload,
+                headers={"X-Nabi-Worker-Token": secret},
+            )
+    else:
         response = await client.post(
             path,
             json=payload,
             headers={"X-Nabi-Worker-Token": secret},
+            timeout=timeout,
         )
     if response.status_code != 200:
         raise SpeechWorkerHTTPError(response.status_code)
@@ -212,7 +269,10 @@ async def _call_speech_worker(
     return data
 
 
-async def transcribe_audio(settings: Any, packets: Sequence[bytes]) -> str:
+async def transcribe_audio(
+    settings: Any, packets: Sequence[bytes], *, stage: Literal["partial", "final"] = "final"
+) -> str:
+    started_at = time.monotonic()
     encoded = [base64.b64encode(packet).decode("ascii") for packet in packets]
     response = await _call_speech_worker(
         settings,
@@ -223,15 +283,27 @@ async def transcribe_audio(settings: Any, packets: Sequence[bytes]) -> str:
     transcript = response.get("text")
     if not isinstance(transcript, str):
         raise RuntimeError("speech_worker_invalid_response")
-    return " ".join(transcript.split())[:MAX_TURN_TEXT_CHARS]
+    normalized = " ".join(transcript.split())[:MAX_TURN_TEXT_CHARS]
+    logger.info(
+        "voice stt request complete (stage=%s frames=%d chars=%d latency_ms=%d)",
+        stage,
+        len(packets),
+        len(normalized),
+        max(0, round((time.monotonic() - started_at) * 1000)),
+    )
+    return normalized
 
 
-async def synthesize_audio(settings: Any, text: str) -> list[bytes]:
+async def synthesize_audio(
+    settings: Any, text: str, *, client: httpx.AsyncClient | None = None
+) -> list[bytes]:
+    started_at = time.monotonic()
     response = await _call_speech_worker(
         settings,
         "/v1/synthesize",
         {"text": text[:MAX_TURN_TEXT_CHARS]},
         timeout_seconds=60,
+        client=client,
     )
     if response.get("sample_rate") != OUTPUT_SAMPLE_RATE:
         raise RuntimeError("speech_worker_invalid_response")
@@ -252,7 +324,240 @@ async def synthesize_audio(settings: Any, text: str) -> list[bytes]:
         not value or len(value) > MAX_OPUS_FRAME_BYTES for value in packets
     ):
         raise RuntimeError("speech_worker_invalid_response")
+    logger.info(
+        "voice tts sentence complete (chars=%d frames=%d latency_ms=%d)",
+        len(text),
+        len(packets),
+        max(0, round((time.monotonic() - started_at) * 1000)),
+    )
     return packets
+
+
+def _normalize_transcript(text: str) -> str:
+    normalized = unicodedata.normalize("NFKC", text).casefold()
+    return " ".join(
+        "".join(char if char.isalnum() or char.isspace() else " " for char in normalized).split()
+    )
+
+
+def _transcripts_match(provisional: str, final: str) -> bool:
+    normalized_provisional = _normalize_transcript(provisional)
+    return bool(normalized_provisional) and normalized_provisional == _normalize_transcript(final)
+
+
+def _take_complete_sentence(text: str) -> tuple[str, str] | None:
+    boundary = re.search(r"(?<=[.!?])\s+", text)
+    if boundary is None:
+        return None
+    sentence = text[: boundary.start()].strip()
+    remainder = text[boundary.end() :].lstrip()
+    if not sentence:
+        return None
+    return sentence, remainder
+
+
+async def _stream_ollama_tokens(
+    settings: Any,
+    messages: Sequence[OllamaChatMessage],
+    *,
+    trace_id: str,
+    cancel_event: threading.Event,
+) -> AsyncIterator[str]:
+    loop = asyncio.get_running_loop()
+    token_queue: asyncio.Queue[object] = asyncio.Queue()
+
+    def publish(value: object) -> None:
+        with suppress(RuntimeError):
+            loop.call_soon_threadsafe(token_queue.put_nowait, value)
+
+    def produce() -> None:
+        iterator = None
+        try:
+            iterator = OllamaClient(settings).stream(
+                messages,
+                trace_id=trace_id,
+                model=settings.ollama_model,
+                generation_options={"num_predict": min(settings.ollama_num_predict, 256)},
+            )
+            for token in iterator:
+                if cancel_event.is_set():
+                    break
+                publish(token)
+        except BaseException as exc:
+            publish(exc)
+        finally:
+            close = getattr(iterator, "close", None)
+            if callable(close):
+                with suppress(Exception):
+                    close()
+            publish(_STREAM_DONE)
+
+    producer_task = asyncio.create_task(asyncio.to_thread(produce))
+    try:
+        while True:
+            item = await token_queue.get()
+            if item is _STREAM_DONE:
+                break
+            if isinstance(item, BaseException):
+                raise item
+            if not isinstance(item, str):
+                raise OllamaInvalidResponseError
+            yield item
+    finally:
+        cancel_event.set()
+        with suppress(asyncio.TimeoutError, asyncio.CancelledError):
+            await asyncio.wait_for(asyncio.shield(producer_task), timeout=1.0)
+
+
+async def _prepare_voice_response(
+    *,
+    queue: asyncio.Queue[object],
+    turn: VoiceTurnState,
+    factory: Any,
+    settings: Any,
+    owner_id: Any,
+    device_id: str,
+    connection_id: str,
+    transcript: str,
+    history: Sequence[VoiceHistoryMessage],
+    speculative: bool,
+) -> str:
+    cancel_event = threading.Event()
+    turn.stream_cancel = cancel_event
+    turn.preparation_started_at = time.monotonic()
+    try:
+        if not turn.rate_limit_charged:
+            rate_limit_task = asyncio.create_task(
+                run_in_threadpool(_consume_voice_rate_limit, factory, settings, owner_id)
+            )
+            try:
+                await asyncio.shield(rate_limit_task)
+            except asyncio.CancelledError:
+                try:
+                    await rate_limit_task
+                except Exception:
+                    pass
+                else:
+                    turn.rate_limit_charged = True
+                raise
+            except Exception as exc:
+                raise VoicePreparationError("rate_limit") from exc
+            turn.rate_limit_charged = True
+        try:
+            context, limitations = await run_in_threadpool(
+                _load_voice_context,
+                factory,
+                settings,
+                owner_id=owner_id,
+                device_id=device_id,
+                connection_id=connection_id,
+            )
+        except Exception as exc:
+            raise VoicePreparationError("context") from exc
+
+        messages: list[OllamaChatMessage] = [
+            {"role": "system", "content": _system_prompt(context, limitations)}
+        ]
+        for item in history[-MAX_HISTORY_MESSAGES:]:
+            messages.append({"role": item["role"], "content": item["content"]})
+        messages.append({"role": "user", "content": transcript})
+
+        raw_parts: list[str] = []
+        sentence_buffer = ""
+        spoken_sentences: list[str] = []
+        async with httpx.AsyncClient(
+            base_url=settings.iot_speech_worker_url,
+            trust_env=False,
+        ) as speech_client:
+            async for token in _stream_ollama_tokens(
+                settings,
+                messages,
+                trace_id=turn.trace_id,
+                cancel_event=cancel_event,
+            ):
+                if turn.first_token_at is None:
+                    turn.first_token_at = time.monotonic()
+                    logger.info(
+                        "voice llm first token (preparation_ms=%d speculative=%s)",
+                        max(
+                            0,
+                            round(
+                                (
+                                    turn.first_token_at
+                                    - (turn.preparation_started_at or turn.first_token_at)
+                                )
+                                * 1000
+                            ),
+                        ),
+                        speculative,
+                    )
+                raw_parts.append(token)
+                sentence_buffer += token
+                while (sentence := _take_complete_sentence(sentence_buffer)) is not None:
+                    text, sentence_buffer = sentence
+                    candidate = " ".join((*spoken_sentences, text))
+                    if len(candidate) > MAX_VOICE_RESPONSE_CHARS:
+                        cancel_event.set()
+                        break
+                    packets = await synthesize_audio(settings, text, client=speech_client)
+                    spoken_sentences.append(text)
+                    if turn.first_tts_at is None:
+                        turn.first_tts_at = time.monotonic()
+                        logger.info(
+                            "voice first sentence ready (preparation_ms=%d speculative=%s)",
+                            max(
+                                0,
+                                round(
+                                    (
+                                        turn.first_tts_at
+                                        - (turn.preparation_started_at or turn.first_tts_at)
+                                    )
+                                    * 1000
+                                ),
+                            ),
+                            speculative,
+                        )
+                    await queue.put(
+                        SpeechSentence(text=" ".join(spoken_sentences), packets=packets)
+                    )
+                if cancel_event.is_set():
+                    break
+
+            raw_text = " ".join("".join(raw_parts).split())
+            answer = _bound_voice_response(raw_text)
+            spoken_text = " ".join(spoken_sentences)
+            remainder = (
+                answer[len(spoken_text) :].strip() if answer.startswith(spoken_text) else answer
+            )
+            if remainder:
+                packets = await synthesize_audio(settings, remainder, client=speech_client)
+                spoken_sentences.append(remainder)
+                if turn.first_tts_at is None:
+                    turn.first_tts_at = time.monotonic()
+                    logger.info(
+                        "voice first sentence ready (preparation_ms=%d speculative=%s)",
+                        max(
+                            0,
+                            round(
+                                (
+                                    turn.first_tts_at
+                                    - (turn.preparation_started_at or turn.first_tts_at)
+                                )
+                                * 1000
+                            ),
+                        ),
+                        speculative,
+                    )
+                await queue.put(SpeechSentence(text=" ".join(spoken_sentences), packets=packets))
+        if not answer:
+            raise OllamaInvalidResponseError
+        return answer
+    except BaseException as exc:
+        if not isinstance(exc, asyncio.CancelledError):
+            await queue.put(exc)
+        raise
+    finally:
+        await queue.put(_STREAM_DONE)
 
 
 def _consume_voice_rate_limit(factory: Any, settings: Any, owner_id: Any) -> None:
@@ -346,6 +651,7 @@ async def _answer_turn(
     session_id: str,
     packets: Sequence[bytes],
     history: list[VoiceHistoryMessage],
+    turn: VoiceTurnState,
 ) -> None:
     logger.info(
         "voice turn processing started (audio_frames=%d audio_bytes=%d)",
@@ -354,16 +660,19 @@ async def _answer_turn(
     )
     if not packets:
         logger.warning("voice turn contained no valid audio frames")
+        await _cancel_preparation(turn)
         await _send_error(websocket, session_id, "Nabi chưa nhận được âm thanh trong lượt này.")
         return
     try:
         transcript = await transcribe_audio(settings, packets)
     except Exception as exc:
         logger.warning("voice transcription failed (%s)", type(exc).__name__)
+        await _cancel_preparation(turn)
         await _send_error(websocket, session_id, "Nabi chưa nghe rõ. Bạn thử nói lại nhé.")
         return
     if not transcript:
         logger.warning("voice transcription returned no text")
+        await _cancel_preparation(turn)
         await _send_error(websocket, session_id, "Nabi chưa nghe rõ. Bạn thử nói lại nhé.")
         return
 
@@ -371,99 +680,150 @@ async def _answer_turn(
     await _send_json(websocket, {"session_id": session_id, "type": "stt", "text": transcript})
     logger.info("voice transcript sent (chars=%d)", len(transcript))
 
-    try:
-        _consume_voice_rate_limit(factory, settings, owner_id)
-    except Exception as exc:
-        logger.warning("voice rate limit failed (%s)", type(exc).__name__)
-        await _send_error(websocket, session_id, "Nabi đang bận. Bạn thử lại sau nhé.")
-        return
     if not settings.ollama_enabled:
         logger.warning("voice answer skipped because the AI provider is disabled")
+        await _cancel_preparation(turn)
         await _send_error(websocket, session_id, "Trợ lý AI hiện chưa sẵn sàng trên máy chủ.")
         return
 
-    try:
-        context, limitations = _load_voice_context(
-            factory,
-            settings,
-            owner_id=owner_id,
-            device_id=device_id,
-            connection_id=connection_id,
+    matched_partial = turn.prepared_task is not None and _transcripts_match(
+        turn.stable_transcript, transcript
+    )
+    if turn.prepared_task is not None and not matched_partial:
+        await _cancel_preparation(turn)
+    if turn.prepared_task is None:
+        turn.prepared_queue = asyncio.Queue()
+        turn.prepared_task = asyncio.create_task(
+            _prepare_voice_response(
+                queue=turn.prepared_queue,
+                turn=turn,
+                factory=factory,
+                settings=settings,
+                owner_id=owner_id,
+                device_id=device_id,
+                connection_id=connection_id,
+                transcript=transcript,
+                history=tuple(history[-MAX_HISTORY_MESSAGES:]),
+                speculative=False,
+            )
         )
-    except Exception as exc:
-        logger.warning("voice context lookup failed (%s)", type(exc).__name__)
-        await _send_error(websocket, session_id, "Nabi chưa thể mở ngữ cảnh cá nhân lúc này.")
+
+    response_queue = turn.prepared_queue
+    response_task = turn.prepared_task
+    if response_queue is None or response_task is None:
+        await _send_error(
+            websocket, session_id, "Nabi chưa thể trả lời lúc này. Bạn thử lại sau nhé."
+        )
         return
 
-    from nanobio_backend.services.ollama_client import OllamaChatMessage
-
-    messages: list[OllamaChatMessage] = [
-        {"role": "system", "content": _system_prompt(context, limitations)}
-    ]
-    for item in history[-MAX_HISTORY_MESSAGES:]:
-        messages.append({"role": item["role"], "content": item["content"]})
-    messages.append({"role": "user", "content": transcript})
+    tts_started = False
+    total_frames = 0
+    first_packet_at: float | None = None
     try:
-        result = await run_in_threadpool(
-            OllamaClient(settings).generate,
-            messages,
-            model=settings.ollama_model,
-            generation_options={"num_predict": min(settings.ollama_num_predict, 256)},
-        )
-        answer = result.text.strip() if result.complete and result.text else ""
-        if not answer:
-            await _send_error(
-                websocket, session_id, "Nabi chưa thể trả lời trọn vẹn. Bạn thử hỏi lại nhé."
+        while True:
+            item = await response_queue.get()
+            if item is _STREAM_DONE:
+                break
+            if isinstance(item, BaseException):
+                raise item
+            if not isinstance(item, SpeechSentence):
+                raise RuntimeError("voice_response_invalid")
+            if not tts_started:
+                await _send_json(
+                    websocket, {"session_id": session_id, "type": "tts", "state": "start"}
+                )
+                tts_started = True
+            await _send_json(
+                websocket,
+                {
+                    "session_id": session_id,
+                    "type": "tts",
+                    "state": "sentence_start",
+                    "text": item.text,
+                },
             )
-            return
-        answer = _bound_voice_response(answer)
+            for packet in item.packets:
+                await websocket.send_bytes(_wrap_v3_opus_frame(packet))
+                total_frames += 1
+                if first_packet_at is None:
+                    first_packet_at = time.monotonic()
+                    stop_at = turn.stopped_at or first_packet_at
+                    logger.info(
+                        "voice latency stop_to_first_packet_ms=%d speculative_match=%s",
+                        max(0, round((first_packet_at - stop_at) * 1000)),
+                        matched_partial,
+                    )
+        answer = await response_task
+        if not answer or total_frames == 0:
+            raise OllamaInvalidResponseError
     except (
         OllamaTimeoutError,
         OllamaUnavailableError,
         OllamaContextLimitError,
         OllamaInvalidResponseError,
     ) as exc:
+        with suppress(asyncio.CancelledError, Exception):
+            await response_task
+        if tts_started:
+            with suppress(RuntimeError, WebSocketDisconnect):
+                await _send_json(
+                    websocket, {"session_id": session_id, "type": "tts", "state": "stop"}
+                )
         logger.warning("voice AI generation failed (%s)", type(exc).__name__)
         await _send_error(
             websocket, session_id, "Nabi chưa thể trả lời lúc này. Bạn thử lại sau nhé."
         )
         return
-    except Exception as exc:
-        logger.warning("voice AI generation failed (%s)", type(exc).__name__)
-        await _send_error(
-            websocket, session_id, "Nabi chưa thể trả lời lúc này. Bạn thử lại sau nhé."
-        )
-        return
-
-    try:
-        output_packets = await synthesize_audio(settings, answer)
-    except Exception as exc:
-        if isinstance(exc, SpeechWorkerHTTPError):
-            logger.warning(
-                "voice synthesis failed (worker_status=%d answer_chars=%d)",
-                exc.status_code,
-                len(answer),
-            )
+    except VoicePreparationError as exc:
+        with suppress(asyncio.CancelledError, Exception):
+            await response_task
+        if tts_started:
+            with suppress(RuntimeError, WebSocketDisconnect):
+                await _send_json(
+                    websocket, {"session_id": session_id, "type": "tts", "state": "stop"}
+                )
+        if exc.stage == "rate_limit":
+            logger.warning("voice rate limit failed")
+            await _send_error(websocket, session_id, "Nabi đang bận. Bạn thử lại sau nhé.")
         else:
-            logger.warning(
-                "voice synthesis failed (%s answer_chars=%d)",
-                type(exc).__name__,
-                len(answer),
-            )
+            logger.warning("voice context lookup failed")
+            await _send_error(websocket, session_id, "Nabi chưa thể mở ngữ cảnh cá nhân lúc này.")
+        return
+    except SpeechWorkerHTTPError as exc:
+        with suppress(asyncio.CancelledError, Exception):
+            await response_task
+        if tts_started:
+            with suppress(RuntimeError, WebSocketDisconnect):
+                await _send_json(
+                    websocket, {"session_id": session_id, "type": "tts", "state": "stop"}
+                )
+        logger.warning(
+            "voice synthesis failed (worker_status=%d)",
+            exc.status_code,
+        )
         await _send_error(
             websocket, session_id, "Nabi chưa thể tạo tiếng nói lúc này. Bạn thử lại nhé."
         )
         return
+    except WebSocketDisconnect:
+        await _cancel_preparation(turn)
+        raise
+    except Exception as exc:
+        with suppress(asyncio.CancelledError, Exception):
+            await response_task
+        if tts_started:
+            with suppress(RuntimeError, WebSocketDisconnect):
+                await _send_json(
+                    websocket, {"session_id": session_id, "type": "tts", "state": "stop"}
+                )
+        logger.warning("voice response generation failed (%s)", type(exc).__name__)
+        await _send_error(
+            websocket, session_id, "Nabi chưa thể trả lời lúc này. Bạn thử lại sau nhé."
+        )
+        return
 
-    logger.info("voice turn generated response (tts_frames=%d)", len(output_packets))
-    await _send_json(websocket, {"session_id": session_id, "type": "tts", "state": "start"})
-    await _send_json(
-        websocket,
-        {"session_id": session_id, "type": "tts", "state": "sentence_start", "text": answer},
-    )
-    for packet in output_packets:
-        await websocket.send_bytes(_wrap_v3_opus_frame(packet))
-    await _send_json(websocket, {"session_id": session_id, "type": "tts", "state": "stop"})
+    if tts_started:
+        await _send_json(websocket, {"session_id": session_id, "type": "tts", "state": "stop"})
 
     history.extend(
         (
@@ -473,7 +833,26 @@ async def _answer_turn(
     )
     if len(history) > MAX_HISTORY_MESSAGES:
         del history[: len(history) - MAX_HISTORY_MESSAGES]
-    logger.info("voice turn response sent (tts_frames=%d)", len(output_packets))
+    logger.info("voice turn response sent (tts_frames=%d)", total_frames)
+
+
+async def _cancel_preparation(turn: VoiceTurnState) -> None:
+    if turn.stream_cancel is not None:
+        turn.stream_cancel.set()
+    for task in (turn.partial_task, turn.prepared_task):
+        if task is None:
+            continue
+        if not task.done():
+            task.cancel()
+        with suppress(asyncio.CancelledError, Exception):
+            await task
+    turn.partial_task = None
+    turn.prepared_task = None
+    turn.prepared_queue = None
+    turn.stream_cancel = None
+    turn.preparation_started_at = None
+    turn.first_token_at = None
+    turn.first_tts_at = None
 
 
 async def _maintain_session(
@@ -516,12 +895,91 @@ async def serve_voice_websocket(websocket: WebSocket) -> None:
     logger.info("voice websocket accepted")
     session_id = uuid4().hex
     history: list[VoiceHistoryMessage] = []
+    turn_state = VoiceTurnState()
     audio_packets: list[bytes] = []
     listening = False
     audio_bytes = 0
     over_limit = False
     invalid_audio_frames = 0
     heartbeat = asyncio.create_task(_maintain_session(websocket, factory, device_id, connection_id))
+
+    def accept_partial_result(task: asyncio.Task[str], turn: VoiceTurnState) -> None:
+        if turn.partial_task is task:
+            turn.partial_task = None
+        if turn.cancelled or task.cancelled():
+            return
+        try:
+            partial_transcript = task.result()
+        except Exception as exc:
+            logger.info("voice partial stt failed (%s)", type(exc).__name__)
+            schedule_partial_transcription(turn)
+            return
+        if not websocket.app.state.settings.ollama_enabled:
+            return
+        normalized = _normalize_transcript(partial_transcript)
+        if not normalized:
+            turn.partial_candidate = ""
+            turn.partial_candidate_count = 0
+            schedule_partial_transcription(turn)
+            return
+        if normalized == turn.partial_candidate:
+            turn.partial_candidate_count += 1
+        else:
+            turn.partial_candidate = normalized
+            turn.partial_candidate_count = 1
+        if turn.partial_candidate_count < PARTIAL_STABLE_UPDATES or turn.prepared_task is not None:
+            schedule_partial_transcription(turn)
+            return
+        turn.stable_transcript = partial_transcript
+        turn.prepared_queue = asyncio.Queue()
+        turn.prepared_task = asyncio.create_task(
+            _prepare_voice_response(
+                queue=turn.prepared_queue,
+                turn=turn,
+                factory=factory,
+                settings=websocket.app.state.settings,
+                owner_id=owner_id,
+                device_id=device_id,
+                connection_id=connection_id,
+                transcript=partial_transcript,
+                history=tuple(history[-MAX_HISTORY_MESSAGES:]),
+                speculative=True,
+            )
+        )
+        logger.info(
+            "voice partial transcript stable (chars=%d frames=%d)",
+            len(partial_transcript),
+            turn.last_partial_frame_count,
+        )
+
+    def schedule_partial_transcription(turn: VoiceTurnState) -> None:
+        frame_count = len(audio_packets)
+        if (
+            turn.cancelled
+            or turn.prepared_task is not None
+            or turn.partial_task is not None
+            or turn.last_partial_frame_count
+            >= PARTIAL_TRANSCRIBE_MAX_UPDATES * PARTIAL_TRANSCRIBE_INTERVAL_FRAMES
+            or not websocket.app.state.settings.ollama_enabled
+            or frame_count < PARTIAL_TRANSCRIBE_MIN_FRAMES
+            or frame_count - turn.last_partial_frame_count < PARTIAL_TRANSCRIBE_INTERVAL_FRAMES
+        ):
+            return
+        turn.last_partial_frame_count = frame_count
+        task = asyncio.create_task(
+            transcribe_audio(
+                websocket.app.state.settings,
+                tuple(audio_packets),
+                stage="partial",
+            )
+        )
+        turn.partial_task = task
+
+        def partial_finished(completed: asyncio.Task[str]) -> None:
+            accept_partial_result(completed, turn)
+
+        task.add_done_callback(partial_finished)
+
     try:
         await _send_json(
             websocket,
@@ -561,6 +1019,8 @@ async def serve_voice_websocket(websocket: WebSocket) -> None:
                     over_limit = False
                     audio_packets.clear()
                     audio_bytes = 0
+                    turn_state.cancelled = True
+                    await _cancel_preparation(turn_state)
                     continue
                 if kind == "nabi.control":
                     action = body.get("action")
@@ -583,6 +1043,8 @@ async def serve_voice_websocket(websocket: WebSocket) -> None:
                 if kind != "listen":
                     continue
                 if state == "start":
+                    await _cancel_preparation(turn_state)
+                    turn_state = VoiceTurnState()
                     listening = True
                     over_limit = False
                     audio_packets.clear()
@@ -607,6 +1069,8 @@ async def serve_voice_websocket(websocket: WebSocket) -> None:
                         over_limit,
                     )
                     if over_limit:
+                        turn_state.cancelled = True
+                        await _cancel_preparation(turn_state)
                         audio_packets.clear()
                         audio_bytes = 0
                         await _send_error(
@@ -614,6 +1078,7 @@ async def serve_voice_websocket(websocket: WebSocket) -> None:
                         )
                         continue
                     packets = tuple(audio_packets)
+                    turn_state.stopped_at = time.monotonic()
                     audio_packets.clear()
                     audio_bytes = 0
                     await _answer_turn(
@@ -626,6 +1091,7 @@ async def serve_voice_websocket(websocket: WebSocket) -> None:
                         session_id=session_id,
                         packets=packets,
                         history=history,
+                        turn=turn_state,
                     )
                 continue
 
@@ -643,6 +1109,7 @@ async def serve_voice_websocket(websocket: WebSocket) -> None:
                 audio_bytes = 0
                 continue
             audio_packets.append(packet)
+            schedule_partial_transcription(turn_state)
     except WebSocketDisconnect as exc:
         logger.info("voice websocket disconnected (code=%d)", exc.code)
     except Exception as exc:
@@ -650,6 +1117,8 @@ async def serve_voice_websocket(websocket: WebSocket) -> None:
         with suppress(RuntimeError):
             await websocket.close(code=1011, reason="voice_session_error")
     finally:
+        turn_state.cancelled = True
+        await _cancel_preparation(turn_state)
         heartbeat.cancel()
         await heartbeat
         _release_session(factory, device_id, connection_id)

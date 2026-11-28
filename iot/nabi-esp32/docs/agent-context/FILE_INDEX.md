@@ -1,8 +1,8 @@
 # Danh mục file dự án
 
-> Snapshot tạo ngày 2026-11-14. Danh mục gồm mọi đường dẫn Git-tracked, first-party untracked, vendored untracked và chính tài liệu context này.
+> Snapshot tạo ngày 2026-11-28. Danh mục gồm mọi đường dẫn Git-tracked, first-party untracked, vendored untracked và chính tài liệu context này.
 
-- Đường dẫn được liệt kê: **1811** (1779 tracked, 5 first-party untracked, 27 vendored untracked; đường dẫn source đã đổi root được đối chiếu với tên file Git-tracked trước khi di chuyển).
+- Đường dẫn được liệt kê: **1816** (1815 tracked, 1 first-party untracked, 0 vendored untracked; đường dẫn source đã đổi root được đối chiếu với tên file Git-tracked trước khi di chuyển).
 - Mỗi dòng mô tả vai trò của file theo nội dung hoặc cách project tham chiếu; asset nhị phân được liệt kê riêng theo định dạng và kích thước byte, với vai trò dựa trên tên, locale hoặc source sử dụng.
 - Không liệt kê từng file trong .git/, build/, managed_components/, components/ và ignored local sdkconfig*; đây là Git metadata, output build, dependency đã resolve hoặc config sinh tại máy.
 - Với path tracked đang thiếu, kích thước lấy từ Git blob ở HEAD; không khôi phục file đang thiếu.
@@ -92,7 +92,7 @@ Read the mandatory [connected-device snapshot](CONNECTED_DEVICE_OSTB_3ST.md), th
 | `docs/agent-context/BOARDS_AND_BUILD.md` | `md` | 3993 | tracked | Chuỗi chọn board/variant, partition, assets và build. Main section: Board, variant và build. |
 | `docs/agent-context/CONNECTED_DEVICE_OSTB_3ST.md` | `md` | 8452 | tracked | Snapshot ESP sau khi build/nạp OTA0, xác minh BLE/Wi-Fi/OTA config/WebSocket và tách bằng chứng thiết bị khỏi source/build. Main section: Hồ sơ ESP đang kết nối: OSTB 3ST. |
 | `docs/agent-context/FILE_INDEX.md` | `md` | 375790 | tracked | Danh mục source, tài liệu và assets của Nabi ESP32, gồm trạng thái worktree và vai trò từng file. |
-| `docs/agent-context/NABI_PROJECT_FULL_CONTEXT.md` | `md` | 23169 | untracked | Tổng hợp sản phẩm, kiến trúc, board, luồng AI/mạng, xác minh, giới hạn và mô tả CV của Nabi ESP32. |
+| `docs/agent-context/NABI_PROJECT_FULL_CONTEXT.md` | `md` | 23169 | tracked | Tổng hợp sản phẩm, kiến trúc, board, luồng AI/mạng, xác minh, giới hạn và mô tả CV của Nabi ESP32. |
 | `docs/agent-context/README.md` | `md` | 5250 | tracked | Điểm vào bộ context, quy trình nạp context và thứ tự nguồn sự thật. Main section: Nabi ESP32 Agent Context. |
 | `docs/agent-context/TASK_ROUTING.md` | `md` | 4701 | tracked | Bản đồ task tới owner, tài liệu, ranh giới và kiểm chứng. Main section: Định tuyến task. |
 | `docs/audio-codec-input-audit.md` | `md` | 23313 | tracked | Documentation: AudioCodec 输入通道审计; see this file for its authoritative topic and details. Main section: 本轮调整. |
@@ -804,8 +804,8 @@ Read the mandatory [connected-device snapshot](CONNECTED_DEVICE_OSTB_3ST.md), th
 | `main/assets/locales/zh-TW/upgrade.ogg` | `ogg` | 2847 | tracked | Audio prompt `upgrade` cho locale `zh-TW`; build chọn locale hiện hành và fallback về en-US khi thiếu. |
 | `main/assets/locales/zh-TW/welcome.ogg` | `ogg` | 3493 | tracked | Audio prompt `welcome` cho locale `zh-TW`; build chọn locale hiện hành và fallback về en-US khi thiếu. |
 | `main/assets/locales/zh-TW/wificonfig.ogg` | `ogg` | 3155 | tracked | Audio prompt `wificonfig` cho locale `zh-TW`; build chọn locale hiện hành và fallback về en-US khi thiếu. |
-| `main/assets/nabi_setup.png` | `png` | 18706 | first-party untracked | Nabi setup avatar source used locally by the LCD setup screen and Wi-Fi portal. |
-| `main/assets/nabi_setup.rgb565` | `rgb565` | 32768 | first-party untracked | Generated 128x128 RGB565 Nabi avatar embedded for the OSTB LCD setup screen. |
+| `main/assets/nabi_setup.png` | `png` | 18706 | tracked | Nabi setup avatar source used locally by the LCD setup screen and Wi-Fi portal. |
+| `main/assets/nabi_setup.rgb565` | `rgb565` | 32768 | tracked | Generated 128x128 RGB565 Nabi avatar embedded for the OSTB LCD setup screen. |
 | `main/audio/README.md` | `md` | 5426 | tracked | Thiết kế pipeline audio và các ràng buộc audio subsystem. Main section: Audio Service Architecture. |
 | `main/audio/audio_codec.cc` | `cc` | 1638 | tracked | Hành vi I2S/audio codec dùng chung. Key types/methods: `AudioCodec::OutputData`, `AudioCodec::InputData`, `AudioCodec::Start`, `AudioCodec::SetOutputVolume`, `AudioCodec::SetInputGain`, `AudioCodec::EnableInput`, `AudioCodec::EnableOutput`. |
 | `main/audio/audio_codec.h` | `h` | 2340 | tracked | Interface AudioCodec cho thu/phát âm thanh. Key types/methods: `AudioCodec`. |
@@ -1346,6 +1346,7 @@ Read the mandatory [connected-device snapshot](CONNECTED_DEVICE_OSTB_3ST.md), th
 | `main/boards/nulllab-ai-vox-v3/config.json` | `json` | 181 | tracked | Board/release config: target `esp32s3`, type `nulllab-ai-vox-v3`, variants: nulllab-ai-vox-v3. |
 | `main/boards/nulllab-ai-vox-v3/power_manager.h` | `h` | 4867 | tracked | Quản lý nguồn/pin/charger của board `power_manager.h` trong `main/boards/nulllab-ai-vox-v3`. Key types/methods: `PowerManager`. |
 | `main/boards/ostb/ostb-nabi-3st/README.md` | `md` | 3435 | tracked | Cấu hình source OSTB 3ST, phân biệt partition live/source và hướng dẫn profile phone-local AI. |
+| `main/boards/ostb/ostb-nabi-3st/config.cloud-ai.json` | `json` | 695 | tracked | Cloud Nabi ESP32-S3 profile; Vietnamese locale, custom OTA partition table, and cloud assistant enabled. |
 | `main/boards/ostb/ostb-nabi-3st/config.h` | `h` | 1804 | tracked | Pin map và compile-time hardware options cho board `main/boards/ostb/ostb-nabi-3st`. |
 | `main/boards/ostb/ostb-nabi-3st/config.json` | `json` | 417 | tracked | Board/release config: visible Nabi label, target `esp32s3`; legacy type/name IDs remain for OTA and release compatibility. |
 | `main/boards/ostb/ostb-nabi-3st/config.local-ai.json` | `json` | 718 | tracked | Build profile Nabi local AI, 16 MB OTA partition table, BLE 4.2 provisioning và DHCP gateway OTA fallback. |
@@ -1733,6 +1734,7 @@ Read the mandatory [connected-device snapshot](CONNECTED_DEVICE_OSTB_3ST.md), th
 | `main/main.cc` | `cc` | 798 | tracked | Entry point app_main: NVS init rồi khởi chạy Application. |
 | `main/mcp_server.cc` | `cc` | 26717 | tracked | MCP JSON-RPC parsing, tool listing/calling và built-in tools. Key types/methods: `McpServer::AddCommonTools`, `std::unexpected`, `std::move`, `McpServer::AddUserOnlyTools`, `McpServer::AddTool`, `McpServer::AddUserOnlyTool`, `McpServer::ParseMessage`, `McpServer::ParseCapabilities`. |
 | `main/mcp_server.h` | `h` | 18287 | tracked | MCP tool/property types, callbacks và server API. Key types/methods: `ImageContent`, `PropertyList`, `PropertyType`, `Property`, `McpTool`, `McpServer`, `std::unexpected`, `std::string`. |
+| `main/nabi_esp_cloud_contract.h` | `h` | 1054 | tracked | Generated constants for cloud Nabi API, AP setup endpoints, BLE, and protocol versions. |
 | `main/nabi_esp_contract.h` | `h` | 630 | tracked | Generated constants for Nabi BLE, OTA, WebSocket and protocol-v3 contract. |
 | `main/nabi_esp_provisioning.cc` | `cc` | 13507 | tracked | BLE Security 2 provisioning, one-time pairing-code lifetime, stored pairing key, and Wi-Fi handoff. |
 | `main/nabi_esp_provisioning.h` | `h` | 1438 | tracked | OSTB Nabi provisioning service interface and pairing/session state. |
@@ -1792,15 +1794,14 @@ Read the mandatory [connected-device snapshot](CONNECTED_DEVICE_OSTB_3ST.md), th
 | `phone_app/android/gradle/wrapper/gradle-wrapper.properties` | `properties` | 202 | tracked | Phiên bản Gradle distribution được Flutter Android build dùng. |
 | `phone_app/android/settings.gradle.kts` | `kts` | 770 | tracked | Khai báo plugin loader và module Android của app Flutter. |
 | `phone_app/lib/main.dart` | `dart` | 39797 | tracked | Giao diện chat/model/ESP, chọn interface hotspot và điều khiển server nền. |
-| `phone_app/lib/nabi_esp_contract.g.dart` | `dart` | 782 | first-party untracked | Generated Dart constants for port, Nabi OTA and WebSocket paths, BLE profile and protocol version. |
 | `phone_app/lib/models/local_model.dart` | `dart` | 1940 | tracked | Thông tin catalog model local, nguồn tải và checksum. |
 | `phone_app/lib/services/local_ai_service.dart` | `dart` | 4218 | tracked | Nạp model GGUF, chạy suy luận local và nhận dạng giọng nói Whisper. |
 | `phone_app/lib/services/model_service.dart` | `dart` | 7874 | tracked | Tải, xác thực, nhập và lưu model trong vùng dữ liệu riêng của app. |
 | `phone_app/lib/services/phone_server_lifecycle.dart` | `dart` | 1237 | tracked | MethodChannel bridge giữa Flutter server và Android foreground service/notification. |
 | `phone_app/lib/services/voice_service.dart` | `dart` | 6965 | tracked | TTS Android, chuyển audio thành PCM và đóng gói Opus cho ESP. |
 | `phone_app/lib/services/nabi_server.dart` | `dart` | 15688 | tracked | HTTP OTA và WebSocket Nabi; bind IPv4 chọn trước, giám sát đổi IP và xử lý STT/LLM/TTS local. |
-| `phone_app/pubspec.lock` | `lock` | 22796 | tracked | Khoá phiên bản dependency Dart/Flutter đã phân giải. |
 | `phone_app/pubspec.yaml` | `yaml` | 4177 | tracked | Metadata package và dependency của ứng dụng Flutter. |
+| `phone_app/test/nabi_esp_contract_test.dart` | `dart` | 489 | tracked | Flutter contract test for Nabi phone-server OTA/WebSocket endpoints and protocol version. |
 | `scripts/Image_Converter/LVGLImage.py` | `py` | 46186 | tracked | Công cụ chuyển ảnh cho LVGL hoặc tài liệu/dependency liên quan. Entry points/types: `uint8_t`, `uint16_t`, `uint24_t`, `uint32_t`, `color_pre_multiply`, `Error`, `FormatError`, `ParameterError`. |
 | `scripts/Image_Converter/README.md` | `md` | 1073 | tracked | Công cụ chuyển ảnh cho LVGL hoặc tài liệu/dependency liên quan. Main section: LVGL图片转换工具. |
 | `scripts/Image_Converter/lvgl_tools_gui.py` | `py` | 11003 | tracked | Công cụ chuyển ảnh cho LVGL hoặc tài liệu/dependency liên quan. Entry points/types: `ImageConverterApp`. |
@@ -1812,7 +1813,7 @@ Read the mandatory [connected-device snapshot](CONNECTED_DEVICE_OSTB_3ST.md), th
 | `scripts/ci/representative-variants.json` | `json` | 3133 | tracked | CI-specific sdkconfig defaults or representative variant selection. Top-level fields: `schema_version`, `selection_date`, `selection_basis`, `variants`. |
 | `scripts/download_github_runs.py` | `py` | 8932 | tracked | Development/build/release helper `download_github_runs.py`; inspect entry point and references before running. Entry points/types: `parse_github_run_url`, `get_artifacts`, `download_artifact`, `rename_artifact`, `get_default_releases_dir`, `main`. |
 | `scripts/gen_lang.py` | `py` | 7021 | tracked | Sinh lang_config.h từ locale JSON và Ogg prompts. Entry points/types: `load_base_language`, `get_sound_files`, `generate_header`. |
-| `scripts/generate_nabi_setup_assets.py` | `py` | 2064 | first-party untracked | Generates the LCD RGB565 avatar and embeds the local Nabi image into both Wi-Fi portal pages. |
+| `scripts/generate_nabi_setup_assets.py` | `py` | 2064 | tracked | Generates the LCD RGB565 avatar and embeds the local Nabi image into both Wi-Fi portal pages. |
 | `scripts/mp3_to_ogg.sh` | `sh` | 134 | tracked | Development/build/release helper `mp3_to_ogg.sh`; inspect entry point and references before running. |
 | `scripts/ogg_converter/README.md` | `md` | 995 | tracked | Công cụ chuyển đổi Ogg/Opus hoặc tài liệu sử dụng. Main section: ogg_covertor NabiAI OGG 音效批量转换器. |
 | `scripts/ogg_converter/nabi_ogg_converter.py` | `py` | 9663 | tracked | Công cụ chuyển đổi Ogg/Opus hoặc tài liệu sử dụng. Entry points/types: `AudioConverterApp`. |
@@ -1831,6 +1832,7 @@ Read the mandatory [connected-device snapshot](CONNECTED_DEVICE_OSTB_3ST.md), th
 | `scripts/spiffs_assets/pack_model.py` | `py` | 3941 | tracked | Công cụ build, chuyển đổi hoặc đóng gói SPIFFS/assets/model. Entry points/types: `struct_pack_string`, `read_data`, `pack_models`. |
 | `scripts/spiffs_assets/spiffs_assets_gen.py` | `py` | 23174 | tracked | Công cụ build, chuyển đổi hoặc đóng gói SPIFFS/assets/model. Entry points/types: `AssetCopyConfig`, `PackModelsConfig`, `generate_header_filename`, `compute_checksum`, `sort_key`, `download_v8_script`, `download_v9_script`, `split_image`. |
 | `scripts/tests/test_assets.py` | `py` | 19591 | tracked | Host-side test cases for `assets` tooling/logic; not firmware hardware validation. Entry points/types: `AssetsTest`. |
+| `scripts/tests/test_auto_listen_vad_stop.py` | `py` | 1714 | tracked | Host-side tests for stopping auto-listen after VAD end; not firmware hardware validation. Entry points/types: `definition`, `AutoListenVadStopTests`. |
 | `scripts/tests/test_build.py` | `py` | 77415 | tracked | Host-side test cases for `build` tooling/logic; not firmware hardware validation. Entry points/types: `VersionTests`, `BoardSelectionTests`, `BoardMenuTests`, `InvalidConfigTests`, `PreviewTargetTests`, `TargetConfigurationTests`, `BuildOptionTests`, `LanguageBuildTests`. |
 | `scripts/tests/test_build_default_assets.py` | `py` | 12443 | tracked | Host-side test cases for `build_default_assets` tooling/logic; not firmware hardware validation. Entry points/types: `BuildDefaultAssetsTest`, `ConfiguredAssetsTest`. |
 | `scripts/tests/test_ci_selection.py` | `py` | 11033 | tracked | Host-side test cases for `ci_selection` tooling/logic; not firmware hardware validation. Entry points/types: `CiSelectionTests`, `WorkflowDiffTests`. |
@@ -1839,6 +1841,9 @@ Read the mandatory [connected-device snapshot](CONNECTED_DEVICE_OSTB_3ST.md), th
 | `scripts/tests/test_ogg_demuxer.py` | `py` | 7061 | tracked | Host-side test cases for `ogg_demuxer` tooling/logic; not firmware hardware validation. Entry points/types: `OggDemuxerTest`. |
 | `scripts/tests/test_release.py` | `py` | 10701 | tracked | Host-side test cases for `release` tooling/logic; not firmware hardware validation. Entry points/types: `ReleaseTests`. |
 | `scripts/tests/test_startup_wake_word_hint.py` | `py` | 17442 | tracked | Host-side test cases for `startup_wake_word_hint` tooling/logic; not firmware hardware validation. Entry points/types: `definition`, `StartupWakeWordHintTests`. |
+| `scripts/tests/test_stt_display_contract.py` | `py` | 872 | tracked | Host-side tests for the STT display contract; not firmware hardware validation. Entry points/types: `SttDisplayContractTests`. |
+| `scripts/tests/test_wifi_manager_apsta_locking.py` | `py` | 2204 | tracked | Host-side tests for AP+STA Wi-Fi manager startup locking; not firmware hardware validation. Entry points/types: `definition`, `ApstaStartupLockingTests`. |
+| `scripts/tests/test_wifi_station_apsta_retry.py` | `py` | 2247 | first-party untracked | Host-side regression tests for delayed AP+STA Wi-Fi association retry; not firmware hardware validation. Entry points/types: `definition`, `ApstaWifiRetryTests`. |
 | `scripts/versions.py` | `py` | 8589 | tracked | Thông tin phiên bản/dependency cho build và release. Entry points/types: `get_chip_id_string`, `get_flash_size`, `get_app_desc`, `get_board_name`, `find_app_partition`, `read_binary`, `extract_zip`, `upload_dir_to_oss`. |
 | `sdkconfig.defaults` | `defaults` | 2060 | tracked | Mặc định Kconfig dùng chung cho build. |
 | `sdkconfig.defaults.esp32` | `esp32` | 128 | tracked | ESP-IDF default Kconfig overrides for target `esp32`. |
@@ -1848,30 +1853,30 @@ Read the mandatory [connected-device snapshot](CONNECTED_DEVICE_OSTB_3ST.md), th
 | `sdkconfig.defaults.esp32p4` | `esp32p4` | 676 | tracked | ESP-IDF default Kconfig overrides for target `esp32p4`. |
 | `sdkconfig.defaults.esp32s3` | `esp32s3` | 1365 | tracked | ESP-IDF default Kconfig overrides for target `esp32s3`. |
 | `sdkconfig.defaults.esp32s31` | `esp32s31` | 643 | tracked | ESP-IDF default Kconfig overrides for target `esp32s31`. |
-| `third_party/esp-wifi-connect/.gitignore` | `no extension` | 69 | vendored untracked | Upstream ignore rules retained with the vendored component source. |
-| `third_party/esp-wifi-connect/CMakeLists.txt` | `txt` | 1290 | vendored untracked | Vendored component build and embedded portal asset registration. |
-| `third_party/esp-wifi-connect/LICENSE` | `no extension` | 1065 | vendored untracked | MIT license for the vendored 78/esp-wifi-connect v3.3.3 component. |
-| `third_party/esp-wifi-connect/README.md` | `md` | 8587 | vendored untracked | Upstream component documentation for the locally overridden Wi-Fi portal dependency. |
-| `third_party/esp-wifi-connect/assets/ap.png` | `png` | 14496 | vendored untracked | Vendored upstream Wi-Fi configuration reference asset. |
-| `third_party/esp-wifi-connect/assets/ap_v2.png` | `png` | 40864 | vendored untracked | Vendored upstream Wi-Fi configuration reference asset. |
-| `third_party/esp-wifi-connect/assets/ap_v3.png` | `png` | 16934 | vendored untracked | Vendored upstream Wi-Fi configuration reference asset. |
-| `third_party/esp-wifi-connect/assets/ap_v3_2.jpg` | `jpg` | 39699 | vendored untracked | Vendored upstream Wi-Fi configuration reference asset. |
-| `third_party/esp-wifi-connect/assets/ap_v3_advanced.png` | `png` | 13843 | vendored untracked | Vendored upstream Wi-Fi configuration reference asset. |
-| `third_party/esp-wifi-connect/assets/wifi_configuration.html` | `html` | 170746 | vendored untracked | Nabi Blue Wellness portal with embedded avatar, Vietnamese first-visit language, keyboard-accessible tabs, responsive Wi-Fi selection, and unchanged network APIs. |
-| `third_party/esp-wifi-connect/assets/wifi_configuration_done.html` | `html` | 31647 | vendored untracked | Responsive Nabi success page with embedded avatar, accessible status message, reduced-motion support, and preserved exit request. |
-| `third_party/esp-wifi-connect/dns_server.cc` | `cc` | 3028 | vendored untracked | Vendored upstream ESP Wi-Fi configuration implementation, locally overridden for Nabi portal UI. |
-| `third_party/esp-wifi-connect/idf_component.yml` | `yml` | 404 | vendored untracked | Vendored ESP-IDF component metadata and dependency declaration. |
-| `third_party/esp-wifi-connect/include/dns_server.h` | `h` | 494 | vendored untracked | Vendored public header for the ESP Wi-Fi configuration component. |
-| `third_party/esp-wifi-connect/include/ota_url.h` | `h` | 446 | vendored untracked | Vendored public header for the ESP Wi-Fi configuration component. |
-| `third_party/esp-wifi-connect/include/ssid_manager.h` | `h` | 1024 | vendored untracked | Vendored public header for the ESP Wi-Fi configuration component. |
-| `third_party/esp-wifi-connect/include/wifi_configuration_ap.h` | `h` | 3302 | vendored untracked | Vendored public header for the ESP Wi-Fi configuration component. |
-| `third_party/esp-wifi-connect/include/wifi_manager.h` | `h` | 4269 | vendored untracked | Vendored public header for the ESP Wi-Fi configuration component. |
-| `third_party/esp-wifi-connect/include/wifi_station.h` | `h` | 3982 | vendored untracked | Vendored public header for the ESP Wi-Fi configuration component. |
-| `third_party/esp-wifi-connect/ota_url.cc` | `cc` | 1209 | vendored untracked | Vendored upstream ESP Wi-Fi configuration implementation, locally overridden for Nabi portal UI. |
-| `third_party/esp-wifi-connect/ssid_manager.cc` | `cc` | 5014 | vendored untracked | Vendored upstream ESP Wi-Fi configuration implementation, locally overridden for Nabi portal UI. |
-| `third_party/esp-wifi-connect/tests/test_ota_url.py` | `py` | 16062 | vendored untracked | Vendored upstream component regression test or test fixture. |
-| `third_party/esp-wifi-connect/tests/test_portal.js` | `js` | 15415 | vendored untracked | Portal regression suite for URL validation, Wi-Fi/timer behavior, all locale catalogs, Vietnamese startup, language persistence, and keyboard/tab accessibility. |
-| `third_party/esp-wifi-connect/tests/url_cases.json` | `json` | 1669 | vendored untracked | Vendored upstream component regression test or test fixture. |
-| `third_party/esp-wifi-connect/wifi_configuration_ap.cc` | `cc` | 42767 | vendored untracked | Vendored upstream ESP Wi-Fi configuration implementation, locally overridden for Nabi portal UI. |
-| `third_party/esp-wifi-connect/wifi_manager.cc` | `cc` | 8545 | vendored untracked | Vendored upstream ESP Wi-Fi configuration implementation, locally overridden for Nabi portal UI. |
-| `third_party/esp-wifi-connect/wifi_station.cc` | `cc` | 17819 | vendored untracked | Vendored upstream ESP Wi-Fi configuration implementation, locally overridden for Nabi portal UI. |
+| `third_party/esp-wifi-connect/.gitignore` | `no extension` | 69 | tracked | Upstream ignore rules retained with the vendored component source. |
+| `third_party/esp-wifi-connect/CMakeLists.txt` | `txt` | 1290 | tracked | Vendored component build and embedded portal asset registration. |
+| `third_party/esp-wifi-connect/LICENSE` | `no extension` | 1065 | tracked | MIT license for the vendored 78/esp-wifi-connect v3.3.3 component. |
+| `third_party/esp-wifi-connect/README.md` | `md` | 8587 | tracked | Upstream component documentation for the locally overridden Wi-Fi portal dependency. |
+| `third_party/esp-wifi-connect/assets/ap.png` | `png` | 14496 | tracked | Vendored upstream Wi-Fi configuration reference asset. |
+| `third_party/esp-wifi-connect/assets/ap_v2.png` | `png` | 40864 | tracked | Vendored upstream Wi-Fi configuration reference asset. |
+| `third_party/esp-wifi-connect/assets/ap_v3.png` | `png` | 16934 | tracked | Vendored upstream Wi-Fi configuration reference asset. |
+| `third_party/esp-wifi-connect/assets/ap_v3_2.jpg` | `jpg` | 39699 | tracked | Vendored upstream Wi-Fi configuration reference asset. |
+| `third_party/esp-wifi-connect/assets/ap_v3_advanced.png` | `png` | 13843 | tracked | Vendored upstream Wi-Fi configuration reference asset. |
+| `third_party/esp-wifi-connect/assets/wifi_configuration.html` | `html` | 170746 | tracked | Nabi Blue Wellness portal with embedded avatar, Vietnamese first-visit language, keyboard-accessible tabs, responsive Wi-Fi selection, and unchanged network APIs. |
+| `third_party/esp-wifi-connect/assets/wifi_configuration_done.html` | `html` | 31647 | tracked | Responsive Nabi success page with embedded avatar, accessible status message, reduced-motion support, and preserved exit request. |
+| `third_party/esp-wifi-connect/dns_server.cc` | `cc` | 3028 | tracked | Vendored upstream ESP Wi-Fi configuration implementation, locally overridden for Nabi portal UI. |
+| `third_party/esp-wifi-connect/idf_component.yml` | `yml` | 404 | tracked | Vendored ESP-IDF component metadata and dependency declaration. |
+| `third_party/esp-wifi-connect/include/dns_server.h` | `h` | 494 | tracked | Vendored public header for the ESP Wi-Fi configuration component. |
+| `third_party/esp-wifi-connect/include/ota_url.h` | `h` | 446 | tracked | Vendored public header for the ESP Wi-Fi configuration component. |
+| `third_party/esp-wifi-connect/include/ssid_manager.h` | `h` | 1024 | tracked | Vendored public header for the ESP Wi-Fi configuration component. |
+| `third_party/esp-wifi-connect/include/wifi_configuration_ap.h` | `h` | 3302 | tracked | Vendored public header for the ESP Wi-Fi configuration component. |
+| `third_party/esp-wifi-connect/include/wifi_manager.h` | `h` | 4269 | tracked | Vendored public header for the ESP Wi-Fi configuration component. |
+| `third_party/esp-wifi-connect/include/wifi_station.h` | `h` | 3982 | tracked | Vendored public header for the ESP Wi-Fi configuration component. |
+| `third_party/esp-wifi-connect/ota_url.cc` | `cc` | 1209 | tracked | Vendored upstream ESP Wi-Fi configuration implementation, locally overridden for Nabi portal UI. |
+| `third_party/esp-wifi-connect/ssid_manager.cc` | `cc` | 5014 | tracked | Vendored upstream ESP Wi-Fi configuration implementation, locally overridden for Nabi portal UI. |
+| `third_party/esp-wifi-connect/tests/test_ota_url.py` | `py` | 16062 | tracked | Vendored upstream component regression test or test fixture. |
+| `third_party/esp-wifi-connect/tests/test_portal.js` | `js` | 15415 | tracked | Portal regression suite for URL validation, Wi-Fi/timer behavior, all locale catalogs, Vietnamese startup, language persistence, and keyboard/tab accessibility. |
+| `third_party/esp-wifi-connect/tests/url_cases.json` | `json` | 1669 | tracked | Vendored upstream component regression test or test fixture. |
+| `third_party/esp-wifi-connect/wifi_configuration_ap.cc` | `cc` | 42767 | tracked | Vendored upstream ESP Wi-Fi configuration implementation, locally overridden for Nabi portal UI. |
+| `third_party/esp-wifi-connect/wifi_manager.cc` | `cc` | 8545 | tracked | Vendored upstream ESP Wi-Fi configuration implementation, locally overridden for Nabi portal UI. |
+| `third_party/esp-wifi-connect/wifi_station.cc` | `cc` | 17819 | tracked | Vendored upstream ESP Wi-Fi configuration implementation, locally overridden for Nabi portal UI. |

@@ -51,8 +51,11 @@ Trong các lượt thao tác ngày 2026-11-18 và 2026-11-28, không backup ho�
 - Trước khi sửa, phone đang ở subnet AP ESP; GET `/nabi/status` trả `connecting_wifi` lặp lại trong khi app báo timeout.
 - Regression test xác nhận nhánh scan AP+STA dispatch sự kiện sau khi `WifiManager` nhả mutex; firmware build thành công với ESP-IDF 6.1.
 - Ngày 2026-11-18: firmware sửa AP+STA được ghi vào OTA0; log nối tiếp xác nhận Wi‑Fi, server login và WSS sau reboot.
-- Ngày 2026-11-28: cloud profile mới được ghi riêng vào OTA0 `0x20000`; esptool xác minh và đọc ngược image khớp SHA-256. NVS, OTA metadata, partition table và assets không bị ghi.
-- Sau khi ghi, log nối tiếp xác nhận ESP kết nối Wi‑Fi và server chấp nhận device credentials. Lần mở WebSocket đầu tiên thất bại; sau reboot kiểm tra, log xác nhận kênh Nabi cloud WebSocket đã sẵn sàng.
+- Trước lượt APSTA delayed-retry ngày 2026-11-28: image cloud/UI build trước đó được ghi riêng vào OTA0 `0x20000`; esptool xác minh và đọc ngược image khớp SHA-256. NVS, OTA metadata, partition table và assets không bị ghi.
+- Với image build trước 2.794.640 byte, log nối tiếp xác nhận ESP kết nối Wi‑Fi và server chấp nhận device credentials. Lần mở WebSocket đầu tiên thất bại; sau reboot kiểm tra, log xác nhận kênh Nabi cloud WebSocket đã sẵn sàng.
+- Ngày 2026-11-28: đọc lại live OTA metadata; sequence 1 có CRC hợp lệ và chọn `ota_0`. Ghi app-only image mới 2,795,376 byte, SHA-256 `69fe0b7e2c97eebd3b529646b1a36b67885688bb2c92bda9fb2bea60e0d5cf78` vào `ota_0` tại `0x20000`; esptool xác minh dữ liệu. Không ghi NVS, OTA metadata, partition table hoặc assets.
+- Log boot của image mới xác nhận station kết nối Wi‑Fi nhà và nhận IP. Đây là khởi động station từ cấu hình đã lưu, chưa phải lượt provision AP+STA. Điện thoại rời AP setup; `/nabi/status` qua địa chỉ LAN từ chối kết nối nên chưa xác nhận trạng thái `ready` sau khi gửi cấu hình.
+- Boot log image mới có `MODEL_LOADER: Can not find model in partition table`; chưa điều tra, tách khỏi kiểm tra Wi‑Fi.
 - Server `/health/ready` trả HTTP 200; `nanobio-backend`, `nanobio-iot-speech-worker` và `ollama` đều active.
 - Điện thoại rời ADB sau khi nạp nên chưa kiểm tra lại UI/poller trên thiết bị. Kiểm thử poller Flutter hiện có vẫn pass.
 - Chưa phát câu nói qua mic/loa để xác nhận STT → AI → TTS end-to-end. Không ghi token, key, mã ghép đôi, SSID hoặc mật khẩu vào hồ sơ.
@@ -76,16 +79,18 @@ Giá trị dưới đây mô tả source/build, không phải phép đọc từn
 | Cloud assistant transport | Cloud contract v4; voice protocol v3; device-login qua `https://nanobio.s2w.click/api/v1/iot/devices/credentials/login`; WSS `/api/v1/iot/ws`; cấu hình tại WPA2 AP `192.168.4.1`, không cần mobile data |
 | Cloud AP protection | AP WPA2 `Nabi-xxxx`; mật khẩu tạm 8 chữ số trên màn hình; mỗi phiên nhận một lần provision rồi chuyển sang station |
 | Image AP-status trước sửa giới hạn khóa NVS | 2.762.128 byte, SHA-256 `e2436a7e42b4efb021755661d07bf88aa9cc9e81055adff7ab4e0d6847259eaf` | Image trước đó; được thay bằng bản sửa ngày 2026-11-18 |
-| Cloud v4 + NVS-key + APSTA fix + Wi‑Fi setup UI/voice prompt image gần nhất được ghi | `iot/nabi-esp32/build/nabi.bin`, 2.794.640 byte, SHA-256 `5b1293823248710c94cfe9e03fa32abcb7e20079e7d30b9fddfb22018157bf0f` | ESP-IDF 6.1 build; app-only OTA0 write/readback ngày 2026-11-28. Chưa có log boot hoặc nghiệm thu LCD/loa sau lần ghi. |
+| Cloud v4 + NVS-key + APSTA fix + Wi‑Fi setup UI/voice prompt image trước bản delayed-retry | `iot/nabi-esp32/build/nabi.bin`, 2.794.640 byte, SHA-256 `5b1293823248710c94cfe9e03fa32abcb7e20079e7d30b9fddfb22018157bf0f` | ESP-IDF 6.1 build; app-only OTA0 write/readback ngày 2026-11-28. |
+| Cloud v4 + APSTA delayed-retry image mới nhất đã ghi | `iot/nabi-esp32/build/nabi.bin`, 2.795.376 byte, SHA-256 `69fe0b7e2c97eebd3b529646b1a36b67885688bb2c92bda9fb2bea60e0d5cf78` | ESP-IDF 6.1 build; app-only OTA0 write và hash verify ngày 2026-11-28. Log boot xác nhận Wi‑Fi; chưa re-provision AP+STA hoặc xác nhận LCD. |
 | Local phone-AI profile | Contract v3; TCP port `8386`; OTA `/nabi/ota/`; WebSocket `/nabi/v1/`; provisioning BLE Security 2 |
 | Phone-local hotspot | Android LocalOnlyHotspot cấp SSID/mật khẩu theo phiên; không cố định `NabiAI`/`12345678` |
 | OTA source fallback | `CONFIG_OTA_URL=http://0.0.0.0:8386/nabi/ota/`, `CONFIG_OTA_URL_IGNORE_NVS=y`; lúc đã có gateway DHCP, firmware tạo URL `http://<gateway>:8386/nabi/ota/` |
 
 ## Giới hạn kết luận và việc còn lại
 
-- Firmware cloud contract v4, sửa provisioning/NVS và deadlock AP+STA đã được build và ghi riêng vào OTA0 live; ESP kết nối Wi‑Fi, xác thực server, rồi mở WebSocket voice sau reboot.
+- Firmware cloud contract v4, sửa provisioning/NVS, deadlock AP+STA, UI setup và delayed retry đã được build và ghi riêng vào OTA0 live. ESP kết nối Wi‑Fi sau reboot; device login/WSS của image mới chưa được xác minh lại.
+- Để kiểm tra trực tiếp nhánh AP+STA mới: giữ nút BOOT trên OSTB 3ST để gọi `EnterWifiConfigMode`, kết nối điện thoại vào setup AP, gửi cấu hình từ ứng dụng và xác nhận status `ready`.
 - Chưa kiểm tra lại màn hình app hoặc trạng thái poller bằng điện thoại sau lần nạp mới. Unit test poller pass; lần provisioning hiện tại đã lưu cấu hình trước khi deadlock được sửa.
 - Chưa nghiệm thu lượt trả lời thoại STT → AI → TTS, hồi phục sau nhiều chu kỳ tắt/bật hoặc hành vi khi app ở nền. Lần mở WSS đầu sau nạp bị từ chối; lần reboot kế tiếp mở thành công, nên cần theo dõi khi test giọng nói.
 - Hiệu năng local AI trên điện thoại thử trước đây chưa đạt phản hồi trong thời gian quan sát.
 - Feature Hub vẫn giữ cổng Tech/QA/Privacy trước phát hành. Chưa có ảnh/video LCD. Không suy ra hình LCD từ log khởi tạo.
-- Cloud contract v4, Wi‑Fi, server device login và WSS voice đã được thấy trên board qua log ngày 2026-11-18. Image UI/voice mới được ghi và đọc ngược khớp ngày 2026-11-28, nhưng chưa xác minh boot, nội dung LCD, phát âm thanh hoặc hội thoại đầu-cuối sau lần ghi mới. Consent/revoke và app UI cũng chưa được nghiệm thu. Nếu board/firmware/partition hoặc host thay đổi, đọc lại thiết bị trước thao tác; giữ ranh giới giữa dữ liệu đo trực tiếp, source/build và chưa xác minh. Không ghi mật khẩu, token, khóa ghép đôi, transcript, audio, MAC đầy đủ hoặc serial vào agent context.
+- Cloud contract v4, Wi‑Fi, server device login và WSS voice đã được thấy trên board qua log ngày 2026-11-18 và image build trước 2.794.640 byte. Với image APSTA delayed-retry mới, boot log xác nhận Wi‑Fi; device login/WSS, provisioning AP+STA, nội dung LCD, phát âm thanh và hội thoại đầu-cuối chưa được xác minh lại. Consent/revoke và app UI cũng chưa được nghiệm thu. Nếu board/firmware/partition hoặc host thay đổi, đọc lại thiết bị trước thao tác; giữ ranh giới giữa dữ liệu đo trực tiếp, source/build và chưa xác minh. Không ghi mật khẩu, token, khóa ghép đôi, transcript, audio, MAC đầy đủ hoặc serial vào agent context.
