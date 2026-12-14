@@ -10,6 +10,7 @@ import 'package:nano_app/app_versions/v1/services/ai/ai_exceptions.dart';
 import 'package:nano_app/app_versions/v1/services/ai/ai_generation_result.dart';
 import 'package:nano_app/app_versions/v1/services/ai/generated_plan_service.dart';
 import 'package:nano_app/app_versions/v1/services/ai/personal_schedule_quota_gateway.dart';
+import 'package:nano_app/app_versions/v1/services/notifications/notification_bootstrap.dart';
 import 'package:nano_app/core/membership/membership_upgrade_route.dart';
 import 'package:nano_app/core/theme/design_system.dart';
 import 'package:nano_app/core/theme/medical_ui.dart';
@@ -32,8 +33,17 @@ import 'schedule_proof_gallery_page.dart';
 
 class LifestyleSchedulePage extends ConsumerStatefulWidget {
   final String? initialItemId;
+  final int? webPushNotificationId;
+  final String? webPushAction;
+  final bool webPushPrompt;
 
-  const LifestyleSchedulePage({super.key, this.initialItemId});
+  const LifestyleSchedulePage({
+    super.key,
+    this.initialItemId,
+    this.webPushNotificationId,
+    this.webPushAction,
+    this.webPushPrompt = false,
+  });
 
   @override
   ConsumerState<LifestyleSchedulePage> createState() =>
@@ -47,6 +57,7 @@ class _LifestyleSchedulePageState extends ConsumerState<LifestyleSchedulePage>
   final GlobalKey _focusedItemKey = GlobalKey();
   bool _didRevealFocusedItem = false;
   bool _isGeneratingPlan = false;
+  bool _handledWebPushLaunch = false;
 
   @override
   void initState() {
@@ -55,6 +66,7 @@ class _LifestyleSchedulePageState extends ConsumerState<LifestyleSchedulePage>
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       _focusInitialItemIfNeeded();
+      unawaited(_handleWebPushLaunch());
       unawaited(
         ref
             .read(lifestyleScheduleControllerProvider.notifier)
@@ -64,6 +76,66 @@ class _LifestyleSchedulePageState extends ConsumerState<LifestyleSchedulePage>
         ref.read(dailyHealthHubControllerProvider).reconcilePendingRewards(),
       );
     });
+  }
+
+  Future<void> _handleWebPushLaunch() async {
+    if (_handledWebPushLaunch) return;
+    _handledWebPushLaunch = true;
+    final notificationId = widget.webPushNotificationId;
+    if (notificationId == null) return;
+    if (widget.webPushAction == 'defer') {
+      await _deferWebPushReminder(notificationId);
+      return;
+    }
+    if (!widget.webPushPrompt || !mounted) return;
+    await ref.read(lifestyleScheduleControllerProvider.future);
+    if (!mounted) return;
+    final defer = await showModalBottomSheet<bool>(
+      context: context,
+      useSafeArea: true,
+      builder: (sheetContext) => Padding(
+        padding: const EdgeInsets.fromLTRB(24, 20, 24, 24),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text('Lời nhắc của bạn', style: AppTextStyles.heading4),
+            const SizedBox(height: 8),
+            const Text('Mở nhiệm vụ ngay hoặc nhắc lại sau 30 phút.'),
+            const SizedBox(height: 18),
+            FilledButton(
+              onPressed: () => Navigator.of(sheetContext).pop(false),
+              child: const Text('Mở nhiệm vụ'),
+            ),
+            TextButton(
+              onPressed: () => Navigator.of(sheetContext).pop(true),
+              child: const Text('Để sau'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (defer == true && mounted) {
+      await _deferWebPushReminder(notificationId);
+    }
+  }
+
+  Future<void> _deferWebPushReminder(int notificationId) async {
+    final deferred = await NotificationBootstrap.handleWebPushDefer(
+      notificationId,
+    );
+    if (!mounted) return;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: Text(
+            deferred
+                ? 'Đã nhắc lại sau 30 phút.'
+                : 'Không thể để sau lúc này. Nhiệm vụ đang mở để bạn xử lý.',
+          ),
+        ),
+      );
   }
 
   @override

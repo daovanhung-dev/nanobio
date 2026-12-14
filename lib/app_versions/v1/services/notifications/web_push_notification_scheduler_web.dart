@@ -8,6 +8,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:web/web.dart' as web;
 
 import 'package:nano_app/core/network/backend_api_client.dart';
+import 'package:nano_app/app_versions/v1/router/v1_route_paths.dart';
 
 import 'web_push_notification_scheduler.dart';
 
@@ -127,6 +128,7 @@ class BrowserWebPushNotificationScheduler
       _WebPushReminder(
         id: id,
         category: category,
+        targetPath: _targetPathFromPayload(payload),
         scheduledAt: scheduledAt.toUtc(),
       ),
     );
@@ -145,6 +147,7 @@ class BrowserWebPushNotificationScheduler
       _WebPushReminder(
         id: id,
         category: _categoryFromPayload(payload),
+        targetPath: _targetPathFromPayload(payload),
         scheduledAt: scheduledAt.toUtc(),
       ),
     );
@@ -162,6 +165,7 @@ class BrowserWebPushNotificationScheduler
       _WebPushReminder(
         id: id,
         category: 'medication',
+        targetPath: _targetPathFromPayload(payload),
         dailyMinute: scheduledAt.hour * 60 + scheduledAt.minute,
       ),
     );
@@ -328,6 +332,40 @@ class BrowserWebPushNotificationScheduler
     return 'schedule';
   }
 
+  String _targetPathFromPayload(String rawPayload) {
+    try {
+      final decoded = jsonDecode(rawPayload);
+      if (decoded is! Map) return '/';
+      final sourceType = decoded['sourceType']?.toString();
+      final sourceId = decoded['sourceId']?.toString().trim() ?? '';
+      if (sourceType == 'lifestyle_schedule_item' && sourceId.isNotEmpty) {
+        return Uri(
+          path: V1RoutePaths.lifestyleSchedule,
+          queryParameters: {'item': sourceId},
+        ).toString();
+      }
+      final category = (decoded['category'] ?? decoded['type'])
+          ?.toString()
+          .toLowerCase();
+      final route = switch (category) {
+        'health_check_in' || 'health_checkin' => V1RoutePaths.healthCheckIn,
+        'goal_review' => V1RoutePaths.goalReview,
+        'profile_review' => V1RoutePaths.profileReview,
+        'water' => V1RoutePaths.waterTracking,
+        'sleep_safety' => V1RoutePaths.sleepTracking,
+        _ => V1RoutePaths.dashboard,
+      };
+      return route == V1RoutePaths.sleepTracking
+          ? Uri(
+              path: route,
+              queryParameters: const {'source': 'scheduled_reminder'},
+            ).toString()
+          : route;
+    } catch (_) {
+      return '/';
+    }
+  }
+
   Future<String> _localTimezone() async {
     try {
       final timezone = await FlutterTimezone.getLocalTimezone();
@@ -346,18 +384,21 @@ class _WebPushReminder {
   const _WebPushReminder({
     required this.id,
     required this.category,
+    this.targetPath,
     this.scheduledAt,
     this.dailyMinute,
   });
 
   final int id;
   final String category;
+  final String? targetPath;
   final DateTime? scheduledAt;
   final int? dailyMinute;
 
   Map<String, Object?> toJson() => {
     'reminder_id': id.toString(),
     'category': category,
+    if (targetPath != null) 'target_path': targetPath,
     if (scheduledAt != null) 'scheduled_at': scheduledAt!.toIso8601String(),
     if (dailyMinute != null) 'daily_minute': dailyMinute,
   };
@@ -365,6 +406,7 @@ class _WebPushReminder {
   static _WebPushReminder? tryParse(Map<String, Object?> value) {
     final id = int.tryParse(value['reminder_id']?.toString() ?? '');
     final category = value['category']?.toString();
+    final targetPath = value['target_path']?.toString();
     final scheduledAt = DateTime.tryParse(
       value['scheduled_at']?.toString() ?? '',
     );
@@ -374,6 +416,7 @@ class _WebPushReminder {
     return _WebPushReminder(
       id: id,
       category: category,
+      targetPath: targetPath,
       scheduledAt: scheduledAt,
       dailyMinute: dailyMinute,
     );

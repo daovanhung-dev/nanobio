@@ -568,6 +568,22 @@ UI shell acceptance source: `AHF-BR-001..006` va `AHF-AC-001..005`. Shell phai k
 - [ ] Run Chrome Android, desktop Chrome and iOS Safari/PWA acceptance, including SQLite reopen, local voice permissions/model fallback, foreground stop, checkout status refresh, and installed-PWA notifications.
 - Worklog: `docs/worklog/2026-11-14/001-worklog-flutter-web-parity.md`.
 
+### iPhone PWA parity production follow-up — 2026-12-15
+
+- [x] Add an install gate for customer routes, browser IndexedDB media storage,
+  opt-in onboarding TTS and Web Push task open/defer behavior with a fallback
+  prompt. Admin paths bypass the customer gate.
+- [x] Apply migration `0012_web_push_target_path`, update the API and scheduled
+  worker, and deploy static release `20261215-01`; readiness and public
+  same-origin HTTP smoke checks pass.
+- [x] Focused tests, changed-source analyzer, release build, backend Ruff/tests,
+  worker syntax, Alembic head and production readiness checks pass.
+- [ ] Complete physical iPhone Home Screen installation and acceptance for
+  storage, push, TTS, camera, Sleep Safety and checkout. Sleep Safety stays
+  foreground-only; browser APIs do not provide full native background behavior.
+- Worklog: `docs/worklog/2026-12-15/001-worklog-iphone-pwa-parity.md`;
+  feature: `docs/features/iphone-pwa-parity/001-feature-iphone-pwa-parity.md`.
+
 
 ### Nabi ESP cloud pilot — 2026-11-17
 

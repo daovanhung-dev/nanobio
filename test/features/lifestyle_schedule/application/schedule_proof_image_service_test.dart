@@ -1,9 +1,11 @@
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:image/image.dart' as image_codec;
 import 'package:image_picker/image_picker.dart';
 import 'package:nano_app/app_versions/v1/features/lifestyle_schedule/application/schedule_proof_image_service.dart';
+import 'package:nano_app/core/storage/media/local_media_store_io.dart';
 import 'package:nano_app/services/image_picker/image_picker_service.dart';
 import 'package:path/path.dart' as path;
 import 'package:permission_handler/permission_handler.dart';
@@ -20,7 +22,7 @@ void main() {
     );
     service = ScheduleProofImageService(
       imagePickerService: ImagePickerService(),
-      rootDirectory: () async => root,
+      mediaStore: FileSystemLocalMediaStore(rootDirectory: () async => root),
       now: () => DateTime.utc(2026, 7, 13, 1, 2, 3),
     );
   });
@@ -40,18 +42,18 @@ void main() {
       XFile(source.path),
       itemId: 'task/unsafe',
     );
-    final saved = await service.resolveProofFile(storedPath);
-    final decoded = image_codec.decodeJpg(await saved.readAsBytes());
+    final saved = await service.readProofBytes(storedPath);
+    final decoded = image_codec.decodeJpg(saved!);
 
     expect(storedPath, startsWith('schedule_proofs/'));
     expect(storedPath, endsWith('.jpg'));
     expect(storedPath, isNot(contains('..')));
-    expect(await saved.exists(), isTrue);
+    expect(await service.proofExists(storedPath), isTrue);
     expect(decoded, isNotNull);
     expect(decoded!.width, 1920);
     expect(decoded.height, 960);
     expect(decoded.exif.isEmpty, isTrue);
-    expect(await saved.length(), lessThanOrEqualTo(5 * 1024 * 1024));
+    expect(saved.length, lessThanOrEqualTo(5 * 1024 * 1024));
   });
 
   test('camera permission denial is surfaced for schedule proof flow', () async {
@@ -59,7 +61,7 @@ void main() {
       imagePickerService: ImagePickerService(
         cameraPermissionRequest: () async => PermissionStatus.denied,
       ),
-      rootDirectory: () async => root,
+      mediaStore: FileSystemLocalMediaStore(rootDirectory: () async => root),
     );
 
     await expectLater(
@@ -82,12 +84,13 @@ void main() {
 
   test('deleteProof only deletes app-relative proof', () async {
     final relative = 'schedule_proofs/delete-me.jpg';
-    final file = await service.resolveProofFile(relative);
-    await file.parent.create(recursive: true);
-    await file.writeAsString('proof');
+    await service.mediaStore.write(
+      relative,
+      Uint8List.fromList('proof'.codeUnits),
+    );
 
     await service.deleteProof(relative);
 
-    expect(await file.exists(), isFalse);
+    expect(await service.proofExists(relative), isFalse);
   });
 }

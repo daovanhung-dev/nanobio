@@ -221,6 +221,7 @@ class WebPushReminder(Base):
     )
     reminder_key: Mapped[str] = mapped_column(String(96))
     category: Mapped[str] = mapped_column(String(32))
+    target_path: Mapped[str | None] = mapped_column(String(512), nullable=True)
     scheduled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     daily_minute: Mapped[int | None] = mapped_column(Integer, nullable=True)
     last_sent_on: Mapped[date | None] = mapped_column(Date, nullable=True)

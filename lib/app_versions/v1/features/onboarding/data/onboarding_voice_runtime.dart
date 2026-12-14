@@ -7,12 +7,14 @@ import 'package:flutter_tts/flutter_tts.dart';
 import 'package:flutter_whisper_ggml/flutter_whisper.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:record/record.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:nano_app/core/platform/web_runtime_support.dart' as web_support;
 
 /// On-device Vietnamese speech input for onboarding. PCM is streamed directly
 /// from the microphone to Whisper and is never written to a file.
 class OnboardingVoiceRuntime {
+  static const _webSpeechPreferenceKey = 'onboarding_web_speech_enabled_v1';
   OnboardingVoiceRuntime({AudioRecorder? recorder, FlutterTts? tts})
     : _recorder = recorder ?? AudioRecorder(),
       _tts = tts ?? FlutterTts();
@@ -27,6 +29,8 @@ class OnboardingVoiceRuntime {
   final FlutterTts _tts;
   FlutterWhisper? _whisper;
   bool _ttsReady = false;
+  bool _browserSpeechEnabled = false;
+  bool _browserSpeechPreferenceLoaded = false;
   bool _disposed = false;
   Completer<void>? _captureCancelled;
 
@@ -71,8 +75,18 @@ class OnboardingVoiceRuntime {
     if (_disposed) throw StateError('Onboarding voice session was disposed.');
     if (_ttsReady) return;
     if (kIsWeb) {
-      // Browser speech synthesis can use a remote voice. Keep web onboarding
-      // voice input on-device and let the visible question remain the prompt.
+      await loadBrowserSpeechPreference();
+      if (_browserSpeechEnabled) {
+        try {
+          await _tts.awaitSpeakCompletion(true);
+          await _tts.setLanguage('vi-VN');
+          await _tts.setSpeechRate(0.50);
+          await _tts.setVolume(1.0);
+          await _tts.setPitch(1.0);
+        } catch (_) {
+          throw const OnboardingVoiceUnavailableException();
+        }
+      }
       _ttsReady = true;
       return;
     }
@@ -129,8 +143,9 @@ class OnboardingVoiceRuntime {
 
   Future<void> speak(String text) async {
     final normalized = text.trim();
-    if (normalized.isEmpty || kIsWeb) return;
+    if (normalized.isEmpty) return;
     await prepareSpeech();
+    if (kIsWeb && !_browserSpeechEnabled) return;
     try {
       await _tts.stop();
       final result = await _tts
@@ -143,6 +158,26 @@ class OnboardingVoiceRuntime {
       await stopSpeech();
       throw const OnboardingVoiceUnavailableException();
     }
+  }
+
+  Future<bool> loadBrowserSpeechPreference() async {
+    if (!kIsWeb) return false;
+    if (_browserSpeechPreferenceLoaded) return _browserSpeechEnabled;
+    final preferences = await SharedPreferences.getInstance();
+    _browserSpeechEnabled =
+        preferences.getBool(_webSpeechPreferenceKey) ?? false;
+    _browserSpeechPreferenceLoaded = true;
+    return _browserSpeechEnabled;
+  }
+
+  Future<void> setBrowserSpeechEnabled(bool enabled) async {
+    if (!kIsWeb) return;
+    final preferences = await SharedPreferences.getInstance();
+    await preferences.setBool(_webSpeechPreferenceKey, enabled);
+    _browserSpeechEnabled = enabled;
+    _browserSpeechPreferenceLoaded = true;
+    _ttsReady = false;
+    if (!enabled) await stopSpeech();
   }
 
   Future<String> listenAndTranscribe() async {

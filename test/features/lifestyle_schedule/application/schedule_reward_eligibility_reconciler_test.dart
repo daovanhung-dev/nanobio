@@ -1,4 +1,3 @@
-import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -405,7 +404,7 @@ class _RecordingGateway extends Fake implements ScheduleRewardOnlineGateway {
   @override
   Future<void> uploadProof({
     required ScheduleRewardCompletionAttempt attempt,
-    required File file,
+    required Uint8List bytes,
   }) => throw UnimplementedError();
 
   @override

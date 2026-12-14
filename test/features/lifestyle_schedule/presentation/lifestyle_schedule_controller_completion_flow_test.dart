@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -570,8 +569,8 @@ class _FakeProofImageService extends ScheduleProofImageService {
   }
 
   @override
-  Future<File> resolveProofFile(String storedPath) async {
-    return File('/tmp/nanobio-schedule-proof.jpg');
+  Future<Uint8List?> readProofBytes(String storedPath) async {
+    return Uint8List.fromList([1]);
   }
 
   @override
@@ -625,7 +624,7 @@ class _FakeRewardGateway implements ScheduleRewardOnlineGateway {
   @override
   Future<void> uploadProof({
     required ScheduleRewardCompletionAttempt attempt,
-    required File file,
+    required Uint8List bytes,
   }) async {
     uploadCalls++;
   }

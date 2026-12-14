@@ -34,7 +34,7 @@ final foodScanAccessProvider = FutureProvider<FoodScanAccess>((ref) async {
 
 final foodScanServiceProvider = Provider<FoodScanService>((ref) {
   return FoodScanService(
-    aiDatasource: const FoodScanAiDatasource(
+    aiDatasource: FoodScanAiDatasource(
       clientOverride: BackendAiTextClient(),
       modelOverride: BackendAiTextClient.modelId,
     ),

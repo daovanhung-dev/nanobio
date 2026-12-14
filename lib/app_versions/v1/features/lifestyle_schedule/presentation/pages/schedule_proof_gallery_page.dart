@@ -1,4 +1,4 @@
-import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -229,9 +229,9 @@ class _ProofCard extends StatelessWidget {
   }
 
   Future<void> _openProof(BuildContext context) async {
-    final file = await service.resolveProofFile(proof.localPath);
+    var bytes = await service.readProofBytes(proof.localPath);
     if (!context.mounted) return;
-    if (!await file.exists()) {
+    if (bytes == null) {
       final cloudPath = proof.cloudObjectPath;
       if (cloudPath == null || cloudPath.isEmpty) {
         if (!context.mounted) return;
@@ -277,21 +277,21 @@ class _ProofCard extends StatelessWidget {
         );
         return;
       }
+      bytes = await service.readProofBytes(proof.localPath);
     }
-    if (!context.mounted) return;
+    if (!context.mounted || bytes == null) return;
     await Navigator.of(context).push(
       MaterialPageRoute<void>(
-        builder: (_) => _ScheduleProofViewerPage(file: file, proof: proof),
+        builder: (_) => _ScheduleProofViewerPage(bytes: bytes!, proof: proof),
       ),
     );
   }
 }
 
 class _ResolvedProofImage {
-  final File file;
-  final bool exists;
+  final Uint8List? bytes;
 
-  const _ResolvedProofImage({required this.file, required this.exists});
+  const _ResolvedProofImage({required this.bytes});
 }
 
 class _ProofImage extends StatefulWidget {
@@ -323,8 +323,8 @@ class _ProofImageState extends State<_ProofImage> {
   }
 
   Future<_ResolvedProofImage> _resolve() async {
-    final file = await widget.service.resolveProofFile(widget.proof.localPath);
-    return _ResolvedProofImage(file: file, exists: await file.exists());
+    final bytes = await widget.service.readProofBytes(widget.proof.localPath);
+    return _ResolvedProofImage(bytes: bytes);
   }
 
   @override
@@ -339,7 +339,7 @@ class _ProofImageState extends State<_ProofImage> {
             child: const Center(child: CircularProgressIndicator()),
           );
         }
-        if (!resolved.exists) {
+        if (resolved.bytes == null) {
           return ColoredBox(
             color: context.semanticColors.borderLight,
             child: Center(
@@ -373,8 +373,8 @@ class _ProofImageState extends State<_ProofImage> {
             final cacheHeight = constraints.maxHeight.isFinite
                 ? (constraints.maxHeight * dpr).ceil().clamp(1, 2048)
                 : null;
-            return Image.file(
-              resolved.file,
+            return Image.memory(
+              resolved.bytes!,
               fit: BoxFit.cover,
               cacheWidth: cacheWidth,
               cacheHeight: cacheHeight,
@@ -394,10 +394,10 @@ class _ProofImageState extends State<_ProofImage> {
 }
 
 class _ScheduleProofViewerPage extends StatelessWidget {
-  final File file;
+  final Uint8List bytes;
   final ScheduleCompletionProofEntity proof;
 
-  const _ScheduleProofViewerPage({required this.file, required this.proof});
+  const _ScheduleProofViewerPage({required this.bytes, required this.proof});
 
   @override
   Widget build(BuildContext context) {
@@ -415,7 +415,7 @@ class _ScheduleProofViewerPage extends StatelessWidget {
           maxScale: 4,
           child: Hero(
             tag: 'schedule-proof-${proof.id}',
-            child: Image.file(file, fit: BoxFit.contain),
+            child: Image.memory(bytes, fit: BoxFit.contain),
           ),
         ),
       ),

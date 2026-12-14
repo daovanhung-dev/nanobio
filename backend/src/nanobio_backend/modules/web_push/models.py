@@ -1,4 +1,5 @@
 from datetime import datetime
+from urllib.parse import urlsplit
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
@@ -43,6 +44,7 @@ class WebPushReminderInput(BaseModel):
 
     reminder_id: str = Field(min_length=1, max_length=96)
     category: str = Field(min_length=1, max_length=32)
+    target_path: str | None = Field(default=None, max_length=512)
     scheduled_at: datetime | None = None
     daily_minute: int | None = Field(default=None, ge=0, le=1439)
 
@@ -51,6 +53,22 @@ class WebPushReminderInput(BaseModel):
     def allowed_category(cls, value: str) -> str:
         if value not in _ALLOWED_CATEGORIES:
             raise ValueError("Unsupported reminder category")
+        return value
+
+    @field_validator("target_path")
+    @classmethod
+    def same_origin_target_path(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        parsed = urlsplit(value)
+        if (
+            not value.startswith("/")
+            or value.startswith("//")
+            or "\\" in value
+            or parsed.scheme
+            or parsed.netloc
+        ):
+            raise ValueError("target_path must be a same-origin app path")
         return value
 
     @field_validator("scheduled_at")

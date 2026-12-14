@@ -2,7 +2,7 @@
 
 Generated from all `docs/worklog/**/*.md` files.
 
-- Total worklogs: 314
+- Total worklogs: 315
 - Refresh commands: `python3 .codex/tools/update_worklog_learning.py --write` or `powershell -ExecutionPolicy Bypass -File .codex/tools/update_worklog_learning.ps1`
 
 ## Entries
@@ -323,3 +323,4 @@ Generated from all `docs/worklog/**/*.md` files.
 | 2026-11-28 | Coding, firmware UI và audio locale | docs-context | OSTB Nabi 3ST, cloud assistant | [Worklog - Làm mới giao diện cấu hình Wi-Fi OSTB Nabi 3ST](../../docs/worklog/2026-11-28/001-worklog-esp-wifi-setup-ui.md) |
 | 2026-11-28 | bugfix | bugfix | Nabi ESP32 cloud provisioning, Wi-Fi AP+STA | [Worklog - Fix Nabi ESP timeout khi kết nối Wi-Fi nhà](../../docs/worklog/2026-11-28/002-worklog-nabi-esp-apsta-retry.md) |
 | 2026-11-28 | coding | coding | backend IoT voice, Nabi ESP cloud WebSocket v3. | [Worklog - Giảm độ trễ trả lời giọng nói Nabi ESP](../../docs/worklog/2026-11-28/003-worklog-nabi-voice-latency.md) |
+| 2026-12-15 | coding | coding | Flutter Web/PWA, onboarding, Food Scan, lifestyle schedule, Web Push backend/worker, PostgreSQL/Alembic, Nginx static release | [Worklog - Hoàn thiện và triển khai iPhone PWA parity](../../docs/worklog/2026-12-15/001-worklog-iphone-pwa-parity.md) |

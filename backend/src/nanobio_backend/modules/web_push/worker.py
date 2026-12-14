@@ -39,9 +39,16 @@ def dispatch_due_reminders(db: Session, *, now: datetime | None = None) -> dict[
                     {
                         "title": "NanoBio",
                         "body": "Bạn có một lời nhắc. Mở ứng dụng để xem.",
-                        "url": "/sleep-tracking?source=scheduled_reminder"
-                        if reminder.category == "sleep_safety"
-                        else "/",
+                        "category": reminder.category,
+                        "notification_id": int(reminder.reminder_key)
+                        if reminder.reminder_key.isdigit()
+                        else None,
+                        "url": reminder.target_path
+                        or (
+                            "/sleep-tracking?source=scheduled_reminder"
+                            if reminder.category == "sleep_safety"
+                            else "/"
+                        ),
                     },
                     ensure_ascii=False,
                 ),

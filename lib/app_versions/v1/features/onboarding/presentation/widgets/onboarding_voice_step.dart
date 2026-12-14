@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -36,12 +37,44 @@ class _OnboardingVoiceStepState extends ConsumerState<OnboardingVoiceStep>
   String? _runningQuestionId;
   bool _running = false;
   int _runGeneration = 0;
+  bool _webSpeechEnabled = false;
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    if (kIsWeb) unawaited(_loadWebSpeechPreference());
     WidgetsBinding.instance.addPostFrameCallback((_) => _ensureQuestion());
+  }
+
+  Future<void> _loadWebSpeechPreference() async {
+    final enabled = await ref
+        .read(onboardingVoiceRuntimeProvider)
+        .loadBrowserSpeechPreference();
+    if (mounted) setState(() => _webSpeechEnabled = enabled);
+  }
+
+  Future<void> _setWebSpeechEnabled(bool enabled) async {
+    setState(() => _webSpeechEnabled = enabled);
+    await ref
+        .read(onboardingVoiceRuntimeProvider)
+        .setBrowserSpeechEnabled(enabled);
+    if (!mounted || !enabled) return;
+    try {
+      await ref
+          .read(onboardingVoiceRuntimeProvider)
+          .speak(_currentQuestion()?.spokenPrompt ?? '');
+    } catch (_) {
+      if (mounted) {
+        ref
+            .read(onboardingVoiceProvider.notifier)
+            .setPhase(
+              OnboardingVoicePhase.manual,
+              message:
+                  'Giọng đọc chưa khả dụng. Câu hỏi vẫn hiển thị trên màn hình.',
+            );
+      }
+    }
   }
 
   @override
@@ -639,6 +672,19 @@ class _OnboardingVoiceStepState extends ConsumerState<OnboardingVoiceStep>
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        if (kIsWeb)
+          Card(
+            child: SwitchListTile(
+              key: const Key('onboarding_web_speech_toggle'),
+              value: _webSpeechEnabled,
+              onChanged: _setWebSpeechEnabled,
+              secondary: const Icon(Icons.record_voice_over_outlined),
+              title: const Text('Đọc hướng dẫn thành tiếng'),
+              subtitle: const Text(
+                'Giọng đọc do trình duyệt cung cấp; câu hỏi luôn hiển thị bằng chữ.',
+              ),
+            ),
+          ),
         Container(
           padding: const EdgeInsets.all(16),
           decoration: BoxDecoration(

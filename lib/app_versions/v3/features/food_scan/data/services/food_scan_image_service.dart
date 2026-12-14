@@ -1,11 +1,10 @@
-import 'dart:io';
 import 'dart:math' as math;
+import 'dart:typed_data';
 
 import 'package:image/image.dart' as img;
 import 'package:image_picker/image_picker.dart';
 import 'package:nano_app/services/image_picker/image_picker_service.dart';
-import 'package:path/path.dart' as path;
-import 'package:path_provider/path_provider.dart';
+import 'package:nano_app/core/storage/media/local_media_store.dart';
 
 import '../../domain/food_scan_exception.dart';
 
@@ -28,15 +27,15 @@ class FoodScanImageService {
   static const _minimumDimension = 640;
 
   final ImagePickerService pickerService;
-  final Future<Directory> Function() _rootDirectory;
+  final LocalMediaStore mediaStore;
   final DateTime Function() _now;
 
   FoodScanImageService({
     ImagePickerService? pickerService,
-    Future<Directory> Function()? rootDirectory,
+    LocalMediaStore? mediaStore,
     DateTime Function()? now,
   }) : pickerService = pickerService ?? ImagePickerService(),
-       _rootDirectory = rootDirectory ?? getApplicationDocumentsDirectory,
+       mediaStore = mediaStore ?? localMediaStore,
        _now = now ?? DateTime.now;
 
   Future<PreparedFoodScanImage?> pickCamera({required String userId}) async {
@@ -116,16 +115,14 @@ class FoodScanImageService {
       // Do not carry source metadata into the local copy or the AI request.
       normalized.exif.clear();
       final encoded = _encodeWithinRequestLimit(normalized);
-      final appDir = await _rootDirectory();
       final safeUser = _safeSegment(userId);
-      final targetDir = Directory(
-        path.join(appDir.path, 'food_scans', safeUser),
-      );
-      await targetDir.create(recursive: true);
       final filename = 'food_scan_${_now().toUtc().microsecondsSinceEpoch}.jpg';
-      final target = File(path.join(targetDir.path, filename));
-      await target.writeAsBytes(encoded, flush: true);
-      return PreparedFoodScanImage(path: target.path);
+      final reference = await mediaStore.save(
+        directory: 'food_scans/$safeUser',
+        filename: filename,
+        bytes: Uint8List.fromList(encoded),
+      );
+      return PreparedFoodScanImage(path: reference);
     } on FoodScanException {
       rethrow;
     } catch (error) {
@@ -139,11 +136,11 @@ class FoodScanImageService {
   }
 
   Future<void> deleteLocalImage(String imagePath) async {
-    final file = File(imagePath);
-    if (await file.exists()) {
-      await file.delete();
-    }
+    await mediaStore.delete(imagePath);
   }
+
+  Future<Uint8List?> readLocalImage(String imagePath) =>
+      mediaStore.read(imagePath);
 
   String _safeSegment(String value) {
     final safe = value.replaceAll(RegExp(r'[^A-Za-z0-9_-]'), '_');

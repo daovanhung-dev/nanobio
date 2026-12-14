@@ -23,7 +23,7 @@ class FoodScanService {
     FoodScanNutritionResolver? nutritionResolver,
     FoodScanHealthRuleEngine? ruleEngine,
     DateTime Function()? now,
-  }) : aiDatasource = aiDatasource ?? const FoodScanAiDatasource(),
+  }) : aiDatasource = aiDatasource ?? FoodScanAiDatasource(),
        healthContextDatasource =
            healthContextDatasource ?? const FoodScanHealthContextDatasource(),
        localRepository = localRepository ?? FoodScanLocalRepository(),

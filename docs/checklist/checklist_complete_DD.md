@@ -406,6 +406,31 @@ This addendum is outside M01-M32 progress totals.
   not run.
 
 
+### iPhone PWA parity completion — 2026-12-15
+
+- [x] Customer routes on iPhone/iPad browsers now require the installed
+  Home Screen PWA before sign-in/onboarding/use; `/admin` remains outside the
+  gate. The gate explains that Safari and installed-PWA storage are separate.
+- [x] Food Scan images and schedule proof images use IndexedDB-backed media
+  storage on web while native file paths remain supported. Onboarding browser
+  speech is opt-in and defaults off; text remains visible.
+- [x] Web Push reminders carry same-origin task routes. The installed app can
+  open a task or defer it; a Flutter prompt provides the fallback when iOS
+  does not expose notification action buttons. Backend migration `0012` and
+  worker changes are deployed.
+- [x] Existing browser equivalents remain in place: Sleep Safety runs only
+  while foregrounded with user-initiated calling, and checkout uses
+  VietQR/manual review.
+- [x] Focused Flutter tests (22), changed-source Dart analysis, web release
+  build, backend Web Push tests (5), Ruff and service-worker syntax check pass.
+  Production API/database readiness and web/push-worker HTTP smoke checks pass;
+  the public service-worker hash matches the deployed build.
+- [ ] Real iPhone PWA acceptance remains pending for install/sign-in context,
+  media persistence, notification delivery/open/defer, browser TTS, camera,
+  foreground safety and checkout. This environment had no attached iPhone.
+- Worklog: `docs/worklog/2026-12-15/001-worklog-iphone-pwa-parity.md`;
+  feature: `docs/features/iphone-pwa-parity/001-feature-iphone-pwa-parity.md`.
+
 ## Non-numbered IoT Feature Addendum — 2026-11-17
 
 NABI_ESP_ASSISTANT vẫn Draft và ngoài M01-M32 progress totals.

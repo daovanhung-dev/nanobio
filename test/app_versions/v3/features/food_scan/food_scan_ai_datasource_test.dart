@@ -1,10 +1,12 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:image/image.dart' as image_codec;
 import 'package:nano_app/app_versions/v1/services/ai/ai_text_client.dart';
 import 'package:nano_app/app_versions/v3/features/food_scan/data/datasources/food_scan_ai_datasource.dart';
+import 'package:nano_app/core/storage/media/local_media_store_io.dart';
 
 void main() {
   late Directory root;
@@ -24,10 +26,19 @@ void main() {
     final originalBytes = image_codec.encodeJpg(original);
     await source.writeAsBytes(originalBytes);
     final client = _CapturingAiClient();
+    final mediaStore = FileSystemLocalMediaStore(
+      rootDirectory: () async => root,
+    );
+    final reference = await mediaStore.save(
+      directory: '',
+      filename: 'meal.jpg',
+      bytes: Uint8List.fromList(originalBytes),
+    );
 
     final analysis = await FoodScanAiDatasource(
       clientOverride: client,
-    ).analyzeImage(source.path);
+      mediaStore: mediaStore,
+    ).analyzeImage(reference);
 
     final submittedImage = image_codec.decodeJpg(
       client.message!.images.single.bytes,

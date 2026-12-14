@@ -5,7 +5,7 @@ Generated from the full worklog corpus. Read this after `.codex/AGENTS.md`.
 ## Canonical Work Types Seen
 
 - docs-context - Context and docs update: 106 worklog(s)
-- coding - Coding: 57 worklog(s)
+- coding - Coding: 58 worklog(s)
 - bugfix - Direct bugfix: 47 worklog(s)
 - supabase-schema - Supabase schema and RLS: 45 worklog(s)
 - test - Test and verification: 36 worklog(s)

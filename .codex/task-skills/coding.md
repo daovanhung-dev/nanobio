@@ -2,11 +2,11 @@
 
 - Canonical key: coding
 - Workflow: .codex/workflows/coding.md
-- Generated from 57 worklog(s).
+- Generated from 58 worklog(s).
 
 ## When To Read
 
-- Historical task type: coding (41)
+- Historical task type: coding (42)
 - Historical task type: coding/test/docs (9)
 - Historical task type: feature (2)
 - Historical task type: coding/test/docs. (2)

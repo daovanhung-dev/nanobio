@@ -1526,3 +1526,9 @@ Raw risk/failure/skip history extracted from worklogs. This file is not part of 
 - docs/worklog/2026-11-28/003-worklog-nabi-voice-latency.md :: - `uv run pytest` (tại `backend/`): PASS - 97 passed, 2 skipped.
 - docs/worklog/2026-11-28/003-worklog-nabi-voice-latency.md :: ## Giới hạn / việc cần kiểm tra tiếp
 - docs/worklog/2026-11-28/003-worklog-nabi-voice-latency.md :: - Bằng chứng: 97 backend tests, 2 skipped, Ruff, format check và mypy đều pass.
+- docs/worklog/2026-12-15/001-worklog-iphone-pwa-parity.md :: động) và checkout (VietQR/manual review); không tuyên bố browser có toàn bộ
+- docs/worklog/2026-12-15/001-worklog-iphone-pwa-parity.md :: - `.codex/tools/validate_codex_integrity.ps1`: SKIPPED because PowerShell is not
+- docs/worklog/2026-12-15/001-worklog-iphone-pwa-parity.md :: - Alembic offline `upgrade head --sql`: FAIL ở migration cũ
+- docs/worklog/2026-12-15/001-worklog-iphone-pwa-parity.md :: ## Loi/Rui ro
+- docs/worklog/2026-12-15/001-worklog-iphone-pwa-parity.md :: - Chua fix: chưa thể xác nhận UX trên iPhone thật; iOS/browser còn kiểm soát
+- docs/worklog/2026-12-15/001-worklog-iphone-pwa-parity.md :: - Can kiem tra tiep: cài PWA trên iPhone và chạy flow sign-in, reopen media,

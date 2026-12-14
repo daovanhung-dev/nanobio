@@ -1,11 +1,11 @@
 import 'dart:convert';
-import 'dart:io';
 import 'dart:math';
 import 'dart:typed_data';
 
 import 'package:image/image.dart' as image_codec;
 import 'package:nano_app/app_versions/v1/services/ai/ai_text_client.dart';
 import 'package:nano_app/core/network/backend_ai_text_client.dart';
+import 'package:nano_app/core/storage/media/local_media_store.dart';
 
 import '../../application/food_scan_prompts.dart';
 import '../../domain/entities/food_scan_models.dart';
@@ -40,13 +40,18 @@ class FoodVisionAnalysis {
 class FoodScanAiDatasource {
   final AiTextClient? clientOverride;
   final String? modelOverride;
+  final LocalMediaStore mediaStore;
 
-  const FoodScanAiDatasource({this.clientOverride, this.modelOverride});
+  FoodScanAiDatasource({
+    this.clientOverride,
+    this.modelOverride,
+    LocalMediaStore? mediaStore,
+  }) : mediaStore = mediaStore ?? localMediaStore;
 
   Future<FoodVisionAnalysis> analyzeImage(String imagePath) async {
     final client = _client;
-    final file = File(imagePath);
-    if (!await file.exists()) {
+    final storedBytes = await mediaStore.read(imagePath);
+    if (storedBytes == null) {
       throw const FoodScanException(
         code: 'IMAGE_NOT_FOUND',
         userMessage: 'Ảnh món ăn không còn trên thiết bị. Bạn chụp lại nhé.',
@@ -54,7 +59,7 @@ class FoodScanAiDatasource {
     }
 
     try {
-      final imageBytes = _prepareVisionImage(await file.readAsBytes());
+      final imageBytes = _prepareVisionImage(storedBytes);
       final text = await client.generateText(
         model: _model(),
         messages: [

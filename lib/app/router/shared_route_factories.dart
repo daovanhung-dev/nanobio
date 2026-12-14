@@ -13,8 +13,14 @@ GoRoute buildLifestyleScheduleRoute() {
   return GoRoute(
     path: V1RoutePaths.lifestyleSchedule,
     name: V1RoutePaths.lifestyleSchedule,
-    builder: (context, state) =>
-        LifestyleSchedulePage(initialItemId: state.uri.queryParameters['item']),
+    builder: (context, state) => LifestyleSchedulePage(
+      initialItemId: state.uri.queryParameters['item'],
+      webPushNotificationId: int.tryParse(
+        state.uri.queryParameters['web_push_notification_id'] ?? '',
+      ),
+      webPushAction: state.uri.queryParameters['web_push_action'],
+      webPushPrompt: state.uri.queryParameters['web_push_prompt'] == '1',
+    ),
   );
 }
 

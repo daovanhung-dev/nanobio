@@ -297,10 +297,17 @@ class LifestyleScheduleController
   }) async {
     var uploaded = false;
     try {
-      final file = await ref
+      final bytes = await ref
           .read(scheduleProofImageServiceProvider)
-          .resolveProofFile(completionProofPath);
-      await _rewardGateway.uploadProof(attempt: attempt, file: file);
+          .readProofBytes(completionProofPath);
+      if (bytes == null) {
+        throw const ScheduleRewardException(
+          ScheduleRewardErrorCode.invalidProof,
+          'Ảnh minh chứng không còn trên thiết bị. Bạn chụp lại nhé.',
+          canContinueWithoutReward: true,
+        );
+      }
+      await _rewardGateway.uploadProof(attempt: attempt, bytes: bytes);
       uploaded = true;
       await _updateAttemptProof(
         attempt,
@@ -391,11 +398,11 @@ class LifestyleScheduleController
       );
       try {
         if (proof.uploadStatus != ScheduleProofUploadStatuses.uploaded) {
-          final file = await ref
+          final bytes = await ref
               .read(scheduleProofImageServiceProvider)
-              .resolveProofFile(proof.localPath);
-          if (await file.exists()) {
-            await _rewardGateway.uploadProof(attempt: attempt, file: file);
+              .readProofBytes(proof.localPath);
+          if (bytes != null) {
+            await _rewardGateway.uploadProof(attempt: attempt, bytes: bytes);
             await _updateAttemptProof(
               attempt,
               uploadStatus: ScheduleProofUploadStatuses.uploaded,

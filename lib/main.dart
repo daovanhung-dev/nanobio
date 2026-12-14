@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'app/bio_ai_app.dart';
+import 'core/platform/pwa_install_gate.dart';
 import 'app/health_orchestration/health_orchestration_providers.dart';
 import 'app_versions/admin/features/admin_panel/providers/admin_providers.dart';
 import 'app_versions/v1/features/dashboard/presentation/controllers/dashboard_controller.dart';
@@ -93,7 +94,7 @@ Future<void> _bootstrapApplication() async {
           };
         }),
       ],
-      child: const BioAIApp(),
+      child: const PwaInstallGate(child: BioAIApp()),
     ),
   );
 

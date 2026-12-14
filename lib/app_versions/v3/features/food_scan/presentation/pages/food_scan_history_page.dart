@@ -1,5 +1,3 @@
-import 'dart:io';
-
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -7,6 +5,7 @@ import 'package:nano_app/app_versions/v2/router/v2_route_paths.dart';
 import 'package:nano_app/app_versions/v3/router/v3_route_paths.dart';
 import 'package:nano_app/core/membership/membership_upgrade_route.dart';
 import 'package:nano_app/core/theme/theme.dart';
+import 'package:nano_app/core/storage/media/local_media_image.dart';
 import 'package:nano_app/shared/membership/presentation/membership_upgrade_navigation.dart';
 
 import '../../domain/entities/food_scan_models.dart';
@@ -201,7 +200,6 @@ class _HistoryCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final file = File(result.imageLocalPath);
     final colors = context.semanticColors;
     return MedicalSurfaceCard(
       onTap: onOpen,
@@ -213,8 +211,18 @@ class _HistoryCard extends StatelessWidget {
             child: SizedBox(
               width: 88,
               height: 88,
-              child: file.existsSync()
-                  ? Image.file(file, fit: BoxFit.cover)
+              child: result.imageLocalPath.trim().isNotEmpty
+                  ? LocalMediaImage(
+                      reference: result.imageLocalPath,
+                      fit: BoxFit.cover,
+                      placeholder: ColoredBox(
+                        color: colors.surfaceSoft,
+                        child: Icon(
+                          Icons.image_not_supported_outlined,
+                          color: colors.textMuted,
+                        ),
+                      ),
+                    )
                   : ColoredBox(
                       color: colors.surfaceSoft,
                       child: Icon(

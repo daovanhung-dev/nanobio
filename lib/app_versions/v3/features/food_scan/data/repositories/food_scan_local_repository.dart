@@ -1,10 +1,10 @@
 import 'dart:convert';
-import 'dart:io';
 import 'dart:math';
 
 import 'package:nano_app/core/storage/localdb/sync/local_user_data_sync_dispatcher.dart';
 import 'package:nano_app/core/storage/localdb/database_service.dart';
 import 'package:nano_app/core/storage/localdb/models/nutrition_log_model.dart';
+import 'package:nano_app/core/storage/media/local_media_store.dart';
 import 'package:sqflite/sqflite.dart';
 
 import '../../domain/entities/food_scan_models.dart';
@@ -12,10 +12,15 @@ import '../../domain/food_scan_exception.dart';
 
 class FoodScanLocalRepository {
   final Database? databaseOverride;
+  final LocalMediaStore mediaStore;
   final DateTime Function() now;
 
-  FoodScanLocalRepository({this.databaseOverride, DateTime Function()? now})
-    : now = now ?? DateTime.now;
+  FoodScanLocalRepository({
+    this.databaseOverride,
+    LocalMediaStore? mediaStore,
+    DateTime Function()? now,
+  }) : mediaStore = mediaStore ?? localMediaStore,
+       now = now ?? DateTime.now;
 
   Future<Database> _db() async => databaseOverride ?? DatabaseService.database;
 
@@ -221,8 +226,7 @@ class FoodScanLocalRepository {
     final imagePath = result.imageLocalPath.trim();
     if (imagePath.isNotEmpty) {
       try {
-        final file = File(imagePath);
-        if (await file.exists()) await file.delete();
+        await mediaStore.delete(imagePath);
       } catch (_) {
         // History ownership is already removed. A stale image can be cleaned by
         // a future storage-maintenance pass without exposing it to another user.

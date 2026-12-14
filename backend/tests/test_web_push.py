@@ -53,6 +53,7 @@ def test_guest_can_register_replace_and_delete_only_with_capability(runtime) -> 
                 {
                     "reminder_id": "31001",
                     "category": "schedule",
+                    "target_path": "/lifestyle-schedule?item=task-1",
                     "scheduled_at": scheduled_at,
                 },
                 {
@@ -101,6 +102,28 @@ def test_web_push_rejects_private_endpoints_and_unapproved_payload_fields(runtim
                     "category": "medication",
                     "daily_minute": 480,
                     "title": "Thuốc A",
+                }
+            ],
+        },
+    )
+    assert response.status_code == 422
+
+
+def test_web_push_rejects_external_reminder_destination(runtime) -> None:
+    client, _, _ = runtime
+    created = client.post("/api/v1/web-push/subscriptions", json=_SUBSCRIPTION)
+    data = created.json()["data"]
+    response = client.put(
+        f"/api/v1/web-push/subscriptions/{data['subscription_id']}/reminders",
+        headers={"X-Guest-Capability": data["capability"]},
+        json={
+            "timezone": "Asia/Ho_Chi_Minh",
+            "reminders": [
+                {
+                    "reminder_id": "1",
+                    "category": "schedule",
+                    "target_path": "https://example.test/outside",
+                    "scheduled_at": (datetime.now(UTC) + timedelta(hours=1)).isoformat(),
                 }
             ],
         },

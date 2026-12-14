@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:image/image.dart' as image_codec;
 import 'package:image_picker/image_picker.dart';
 import 'package:nano_app/app_versions/v3/features/food_scan/data/services/food_scan_image_service.dart';
+import 'package:nano_app/core/storage/media/local_media_store_io.dart';
 import 'package:nano_app/services/image_picker/image_picker_service.dart';
 import 'package:path/path.dart' as path;
 
@@ -19,7 +20,7 @@ void main() {
     );
     service = FoodScanImageService(
       pickerService: ImagePickerService(),
-      rootDirectory: () async => root,
+      mediaStore: FileSystemLocalMediaStore(rootDirectory: () async => root),
       now: () => DateTime.utc(2026, 8, 31, 1, 2, 3),
     );
   });
@@ -74,7 +75,7 @@ void main() {
         pickerService: ImagePickerService(
           picker: _LostImagePicker(source.path),
         ),
-        rootDirectory: () async => root,
+        mediaStore: FileSystemLocalMediaStore(rootDirectory: () async => root),
         now: () => DateTime.utc(2026, 8, 31, 1, 2, 3),
       );
 

@@ -1,4 +1,3 @@
-import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:nano_app/core/network/backend_api_client.dart';
@@ -203,7 +202,7 @@ abstract class ScheduleRewardOnlineGateway {
 
   Future<void> uploadProof({
     required ScheduleRewardCompletionAttempt attempt,
-    required File file,
+    required Uint8List bytes,
   });
 
   Future<ScheduleRewardFinalizeResult> finalizeCompletion({
@@ -309,17 +308,16 @@ class BackendScheduleRewardOnlineGateway
   @override
   Future<void> uploadProof({
     required ScheduleRewardCompletionAttempt attempt,
-    required File file,
+    required Uint8List bytes,
   }) async {
     _validateOwnerPath(attempt.storagePath);
-    final length = await file.length();
-    if (length <= 0 || length > maxProofBytes) {
+    if (bytes.isEmpty || bytes.length > maxProofBytes) {
       throw ScheduleRewardException.fromStableCode('file_too_large');
     }
     try {
       await _client.uploadBytes(
         '/api/v1/schedule-rewards/completions/${Uri.encodeComponent(attempt.attemptId)}/proof',
-        bytes: await file.readAsBytes(),
+        bytes: bytes,
         fileName: 'completion.jpg',
         contentType: 'image/jpeg',
       );

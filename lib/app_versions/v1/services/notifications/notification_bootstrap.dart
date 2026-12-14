@@ -11,6 +11,7 @@ import 'package:nano_app/app_versions/v1/features/medication_reminders/data/repo
 import 'package:nano_app/core/storage/localdb/database_service.dart';
 import 'package:nano_app/core/utils/logger/app_logger.dart';
 import 'package:nano_app/core/storage/localdb/tables/nabi_notification_tables.dart';
+import 'package:nano_app/core/storage/localdb/daos/notifications_dao.dart';
 import 'package:nano_app/features/nabi/data/notifications/nabi_health_reminder_repositories.dart';
 import 'package:timezone/data/latest_all.dart' as tz_data;
 import 'package:timezone/timezone.dart' as tz;
@@ -20,6 +21,7 @@ import 'medication_reminder_coordinator.dart';
 import 'nabi_companion_notification_payload.dart';
 import 'nabi_health_reminder_coordinator.dart';
 import 'notification_action_handler.dart';
+import 'notification_constants.dart';
 import 'notification_navigation_coordinator.dart';
 import 'reminder_notification_scheduler.dart';
 import 'reminder_schedule_service.dart';
@@ -259,6 +261,36 @@ class NotificationBootstrap {
         error,
         stackTrace,
       );
+    }
+  }
+
+  static Future<bool> handleWebPushDefer(int notificationId) async {
+    try {
+      await initialize();
+      final database = await DatabaseService.database;
+      final notification = await NotificationsDao(
+        database,
+      ).getByNotificationId(notificationId);
+      final payload = notification?.payload?.trim();
+      if (payload == null || payload.isEmpty) return false;
+      await handleNotificationResponse(
+        NotificationResponse(
+          id: notificationId,
+          actionId: NotificationActionIds.defer,
+          payload: payload,
+          notificationResponseType:
+              NotificationResponseType.selectedNotificationAction,
+        ),
+      );
+      return true;
+    } catch (error, stackTrace) {
+      AppLogger.error(
+        _tag,
+        'Failed to defer web push reminder',
+        error,
+        stackTrace,
+      );
+      return false;
     }
   }
 

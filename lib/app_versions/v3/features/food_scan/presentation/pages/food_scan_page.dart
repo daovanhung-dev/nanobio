@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -9,6 +8,7 @@ import 'package:nano_app/app_versions/v2/router/v2_route_paths.dart';
 import 'package:nano_app/app_versions/v3/router/v3_route_paths.dart';
 import 'package:nano_app/core/membership/membership_upgrade_route.dart';
 import 'package:nano_app/core/theme/theme.dart';
+import 'package:nano_app/core/storage/media/local_media_image.dart';
 import 'package:nano_app/shared/membership/presentation/membership_upgrade_navigation.dart';
 
 import '../../domain/entities/food_scan_models.dart';
@@ -306,7 +306,6 @@ class _ImagePreview extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final imagePath = state.imagePath!;
-    final file = File(imagePath);
     final controller = ref.read(foodScanControllerProvider.notifier);
     return MedicalSurfaceCard(
       child: Column(
@@ -316,13 +315,15 @@ class _ImagePreview extends ConsumerWidget {
             borderRadius: BorderRadius.circular(AppRadius.lg),
             child: AspectRatio(
               aspectRatio: 4 / 3,
-              child: file.existsSync()
-                  ? Image.file(file, fit: BoxFit.cover)
-                  : Container(
-                      alignment: Alignment.center,
-                      color: context.semanticColors.surfaceSoft,
-                      child: const Text('Ảnh không còn trên thiết bị'),
-                    ),
+              child: LocalMediaImage(
+                reference: imagePath,
+                fit: BoxFit.cover,
+                placeholder: Container(
+                  alignment: Alignment.center,
+                  color: context.semanticColors.surfaceSoft,
+                  child: const Text('Ảnh không còn trên thiết bị'),
+                ),
+              ),
             ),
           ),
           const SizedBox(height: AppSpacing.md),
